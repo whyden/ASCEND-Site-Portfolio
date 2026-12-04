@@ -174,9 +174,13 @@ export function CalculatorDialog() {
           <div className="calc-total">
             <p className="t-small soft">Примерная стоимость</p>
             <AnimatedPrice value={price} />
-            {PRICES_ARE_DRAFT ? <p className="calc-draft">Цены пока условные</p> : null}
+            {PRICES_ARE_DRAFT ? <p className="calc-draft">Демонстрационный расчёт на условных ценах</p> : null}
           </div>
 
+          <p className="tg-note">
+            Итоговая стоимость, состав работ, сроки и расходы на сторонние сервисы
+            определяются в договоре после обсуждения задачи.
+          </p>
           <TelegramMessage
             text={`Здравствуйте! Хочу обсудить проект из калькулятора на сайте.\n\nПроект: ${calcSummary(state)}\nПримерная стоимость: ${formatPrice(price)}`}
           />

@@ -11,14 +11,14 @@ export const withBase = (path: string) => `${basePath}${path}`;
 export const site = {
   name: "ASCEND STUDIO",
   shortName: "ASCEND",
-  descriptor: "Разработка высококонверсионных веб-систем и AI-автоматизация.",
+  descriptor: "Разработка сайтов, калькуляторов и автоматизация для бизнеса.",
   hours: "Пн–Вс: 09:00–21:00",
   telegram: TELEGRAM_USERNAME,
   telegramUrl: `https://t.me/${TELEGRAM_USERNAME}`,
   // Set NEXT_PUBLIC_SITE_URL when the domain is known.
-  url: process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000",
+  url: process.env.NEXT_PUBLIC_SITE_URL || "https://ascendstudio.ru",
   description:
-    "Быстрые сайты на Next.js, интерактивные калькуляторы и AI Telegram-боты для бизнеса. Фиксированная стоимость под ключ, без подписок и скрытых платежей.",
+    "Разработка сайтов на Next.js, интерактивных калькуляторов и Telegram-ботов для бизнеса. Состав работ, стоимость и сроки согласуем в договоре.",
 };
 
 // The address of a page without the slash at the end: "/cases/" and "/cases" are the same page.

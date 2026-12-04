@@ -1,10 +1,8 @@
 // The questionnaire on the last screen. Edit the questions here, the form and the message follow.
-// "one": a single choice, "many": several choices, "text": a free line.
+// "one": a single choice, "many": several choices. No free-text personal fields.
 // "line" is the name of the answer in the message that goes to Telegram.
 
-export type BriefQuestion =
-  | { id: string; kind: "one" | "many"; title: string; line: string; options: string[] }
-  | { id: string; kind: "text"; title: string; line: string };
+export type BriefQuestion = { id: string; kind: "one" | "many"; title: string; line: string; options: string[] };
 
 export const briefQuestions: BriefQuestion[] = [
   {
@@ -21,7 +19,6 @@ export const briefQuestions: BriefQuestion[] = [
       "Пока не знаю, нужен совет",
     ],
   },
-  { id: "business", kind: "text", title: "Сфера бизнеса", line: "Сфера бизнеса" },
   {
     id: "goal",
     kind: "many",
@@ -43,7 +40,6 @@ export const briefQuestions: BriefQuestion[] = [
     line: "Сроки",
     options: ["Как можно скорее", "В течение месяца", "Сроки не горят"],
   },
-  { id: "name", kind: "text", title: "Как к вам обращаться", line: "Имя" },
 ];
 
 export type BriefAnswers = Record<string, string[]>;
@@ -51,13 +47,11 @@ export type BriefAnswers = Record<string, string[]>;
 // The message built from the answers. Unanswered questions are left out.
 export function briefMessage(answers: BriefAnswers) {
   const rows = briefQuestions
-    .filter((question) => question.id !== "name")
     .map((question) => {
       const value = (answers[question.id] ?? []).map((item) => item.trim()).filter(Boolean);
       return value.length ? `${question.line}: ${value.join(", ")}` : "";
     })
     .filter(Boolean);
-  const name = answers.name?.[0]?.trim();
-  const hello = name ? `Здравствуйте! Меня зовут ${name}. Хочу обсудить проект.` : "Здравствуйте! Хочу обсудить проект.";
+  const hello = "Здравствуйте! Хочу обсудить проект.";
   return rows.length ? `${hello}\n\n${rows.join("\n")}` : hello;
 }

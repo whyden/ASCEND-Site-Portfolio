@@ -1,6 +1,6 @@
 import { Wordmark } from "@/components/brand/Logo";
 import { Reveal } from "@/components/fx/Reveal";
-import { site } from "@/config/site";
+import { site, withBase } from "@/config/site";
 
 export function Footer() {
   return (
@@ -21,7 +21,11 @@ export function Footer() {
         <Wordmark aria-label={site.shortName} role="img" />
       </Reveal>
       <div className="wrap footer-bottom">
-        <p>© 2026 {site.name}. Все права защищены.</p>
+        <p>© 2026 {site.name}</p>
+        <nav className="footer-legal" aria-label="Правовая информация">
+          <a href={withBase("/privacy/")}>Конфиденциальность</a>
+          <a href={withBase("/legal/")}>Исполнитель и условия</a>
+        </nav>
       </div>
     </footer>
   );
