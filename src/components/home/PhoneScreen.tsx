@@ -16,7 +16,7 @@ export function PhoneScreen() {
       <div className="ph-hero">
         <b>Название вашей компании</b>
         <span>Главное предложение для клиентов</span>
-        <em>Оставить заявку</em>
+        <em>Подробнее</em>
       </div>
       <div className="ph-row">
         <span>Услуги</span>
@@ -24,7 +24,7 @@ export function PhoneScreen() {
       </div>
       <div className="ph-toast">
         <i />
-        Заявка отправлена
+        Пример мобильной версии
       </div>
     </div>
   );

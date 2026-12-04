@@ -1,8 +1,8 @@
-import { Brief } from "@/components/forms/Brief";
+import { ArrowUpRight } from "@/components/brand/Logo";
 import { RevealWords } from "@/components/fx/Reveal";
 import { finalCta } from "@/data/content";
+import { site } from "@/config/site";
 
-// Last screen: a short questionnaire that writes a ready message for Telegram.
 export function FinalCta() {
   return (
     <section id="contact" className="final tone-dark sheet">
@@ -11,8 +11,13 @@ export function FinalCta() {
           <RevealWords as="h2" className="t-section" text={finalCta.title} />
           <p className="final-sub">{finalCta.text}</p>
         </div>
-        <div className="final-form glass-dark">
-          <Brief />
+        <div className="portfolio-contact glass-dark">
+          <p className="t-small soft">Telegram</p>
+          <a className="btn" href={site.telegramUrl} target="_blank" rel="noopener noreferrer">
+            <span>@{site.telegram}</span>
+            <ArrowUpRight className="btn-arrow" aria-hidden="true" />
+          </a>
+          <p className="portfolio-contact-note">Ссылка откроет Telegram. Переписка ведётся в этом сервисе.</p>
         </div>
       </div>
     </section>

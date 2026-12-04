@@ -18,7 +18,7 @@ export const site = {
   // Set NEXT_PUBLIC_SITE_URL when the domain is known.
   url: process.env.NEXT_PUBLIC_SITE_URL || "https://ascendstudio.ru",
   description:
-    "Разработка сайтов на Next.js, интерактивных калькуляторов и Telegram-ботов для бизнеса. Состав работ, стоимость и сроки согласуем в договоре.",
+    "Портфолио ASCEND: сайты на Next.js, интерфейсы калькуляторов и Telegram-боты. Задачи проектов, решения и примеры работ.",
 };
 
 // The address of a page without the slash at the end: "/cases/" and "/cases" are the same page.

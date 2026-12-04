@@ -1,11 +1,10 @@
 import type { Metadata, Viewport } from "next";
 import { Jost, Manrope, Playfair_Display } from "next/font/google";
 import "lenis/dist/lenis.css";
-import { CalculatorDialog } from "@/components/forms/CalculatorDialog";
 import { IntroGate } from "@/components/fx/IntroGate";
 import { PageCurtain } from "@/components/fx/PageCurtain";
 import { SmoothScroll } from "@/components/fx/SmoothScroll";
-import { Analytics } from "@/components/layout/Analytics";
+import { LegacyPrivacyCleanup } from "@/components/layout/LegacyPrivacyCleanup";
 import { Footer } from "@/components/layout/Footer";
 import { Header } from "@/components/layout/Header";
 import { basePath, site } from "@/config/site";
@@ -58,8 +57,8 @@ export const viewport: Viewport = {
 };
 
 // Runs before first paint and decides whether the intro plays: only on the main page,
-// once per session, and never with reduced motion. The timer is a safety net if scripts fail.
-const INTRO_SCRIPT = `(function(){var d=document.documentElement,s="done";try{if((location.pathname==="${basePath}/"||location.pathname==="${basePath}")&&!location.hash&&sessionStorage.getItem("ascend-intro")!=="1"&&!matchMedia("(prefers-reduced-motion: reduce)").matches)s="play"}catch(e){}window.__ascendIntro=s;d.setAttribute("data-intro",s);if(s==="play")setTimeout(function(){if(window.__ascendIntro==="play"){window.__ascendIntro="done";d.setAttribute("data-intro","done")}},7000)})()`;
+// without persistent browser storage, respecting reduced motion. The timer is a safety net if scripts fail.
+const INTRO_SCRIPT = `(function(){var d=document.documentElement,s="done";try{if((location.pathname==="${basePath}/"||location.pathname==="${basePath}")&&!location.hash&&!matchMedia("(prefers-reduced-motion: reduce)").matches)s="play"}catch(e){}window.__ascendIntro=s;d.setAttribute("data-intro",s);if(s==="play")setTimeout(function(){if(window.__ascendIntro==="play"){window.__ascendIntro="done";d.setAttribute("data-intro","done")}},7000)})()`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
@@ -76,9 +75,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <Header />
         {children}
         <Footer />
-        <CalculatorDialog />
         <PageCurtain />
-        <Analytics />
+        <LegacyPrivacyCleanup />
       </body>
     </html>
   );

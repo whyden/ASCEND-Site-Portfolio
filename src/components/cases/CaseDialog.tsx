@@ -152,7 +152,7 @@ export function CaseDialog({ item, from, onClose }: Props) {
                 <ArrowUpRight className="btn-arrow" aria-hidden="true" />
               </a>
               <TransitionLink href="/#contact" className="btn" onClick={() => dialogRef.current?.close()}>
-                <span>Обсудить похожий проект</span>
+                <span>Контакты</span>
               </TransitionLink>
             </div>
 

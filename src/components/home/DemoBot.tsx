@@ -12,7 +12,7 @@ const MESSAGES = [
   { from: "client", text: "Здравствуйте! Сколько стоит ваша услуга?" },
   { from: "bot", text: "Добрый день! Подскажу. Какая у вас задача и какие сроки?" },
   { from: "client", text: "Нужно успеть к концу месяца." },
-  { from: "bot", text: "Успеем. Оставьте телефон, менеджер свяжется сегодня." },
+  { from: "bot", text: "Покажу этапы работы и помогу найти нужный раздел." },
 ];
 
 const TYPING_MS = 1000;
@@ -81,7 +81,7 @@ export function DemoBot() {
             <Mark aria-hidden="true" />
           </i>
           Бот-консультант
-          <small>Отвечает сразу</small>
+          <small>Пример диалога</small>
         </div>
         <div ref={ref} className="sc-chat-body" aria-live="off">
           {MESSAGES.map((message, index) => (
@@ -106,9 +106,9 @@ export function DemoBot() {
         depth={2}
         max={9}
       >
-        <small>Telegram, только что</small>
-        <b>Новая заявка</b>
-        <span>Задача, сроки и телефон клиента</span>
+        <small>Пример сценария</small>
+        <b>Ответ на вопрос</b>
+        <span>Навигация по услугам и этапам работы</span>
       </Glass>
 
       <Glass light={false} className="sc-always glass-inner" depth={1.5} max={9}>

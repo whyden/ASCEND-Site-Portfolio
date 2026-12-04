@@ -18,7 +18,7 @@ export function DemoSpeed() {
             <Mark />
             <b>Название вашей компании</b>
             <p>Главное предложение для ваших клиентов</p>
-            <em>Оставить заявку</em>
+            <em>Подробнее</em>
           </div>
           <div className="sc-row">
             <i />

@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 };
 
 // The logo and the title on top, the cases right under them.
-// Empty places among the cases invite to discuss a project, so there is no separate call to action here.
+// The page displays the portfolio of completed projects.
 export default function CasesPage() {
   return (
     <main className="tone-dark">

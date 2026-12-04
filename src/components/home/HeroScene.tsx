@@ -2,7 +2,6 @@
 
 import { useEffect, useRef } from "react";
 import { Mark, Wordmark } from "@/components/brand/Logo";
-import { CalcButton } from "@/components/forms/CalcButton";
 import { Smoke } from "@/components/fx/Smoke";
 import { TransitionLink } from "@/components/fx/TransitionLink";
 import { hero } from "@/data/content";
@@ -190,7 +189,7 @@ export function HeroScene() {
               <TransitionLink href="/#cases" className="btn btn-solid">
                 <span>{hero.primary}</span>
               </TransitionLink>
-              <CalcButton className="btn">{hero.secondary}</CalcButton>
+              <TransitionLink href="/#contact" className="btn"><span>{hero.secondary}</span></TransitionLink>
             </div>
           </div>
         </div>

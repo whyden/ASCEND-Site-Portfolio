@@ -71,7 +71,7 @@ export default async function CasePage({ params }: Props) {
               <ArrowUpRight className="btn-arrow" aria-hidden="true" />
             </a>
             <TransitionLink href="/#contact" className="btn">
-              <span>Обсудить похожий проект</span>
+              <span>Контакты</span>
             </TransitionLink>
           </div>
         </div>

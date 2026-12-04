@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import { LETTERS, MARK, WORD_WIDTH } from "@/lib/logo";
 
-// Opening screen, first visit of a session only.
+// Opening screen. State lasts only for the current page lifecycle.
 // The facets of the logo slide into place, the letters rise.
 // Then the mark flies to its place in the header while the black screen parts along the angle of the logo.
 // The word in the header appears from left to right once the mark has landed: see .header-word in globals.css.
@@ -35,11 +35,6 @@ export function Intro() {
       html.setAttribute("data-reveal", "1");
       window.setTimeout(() => html.removeAttribute("data-reveal"), 3400);
       html.setAttribute("data-intro", "done");
-      try {
-        sessionStorage.setItem("ascend-intro", "1");
-      } catch {
-        // Private mode: the intro will simply play again next time.
-      }
       window.dispatchEvent(new Event("ascend:intro-done"));
     };
     skipRef.current = finish;
