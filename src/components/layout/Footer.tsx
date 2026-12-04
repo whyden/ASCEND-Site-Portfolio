@@ -1,3 +1,4 @@
+import { AnalyticsSettingsButton } from "@/components/layout/Analytics";
 import { Wordmark } from "@/components/brand/Logo";
 import { Reveal } from "@/components/fx/Reveal";
 import { site, withBase } from "@/config/site";
@@ -25,6 +26,7 @@ export function Footer() {
         <nav className="footer-legal" aria-label="Правовая информация">
           <a href={withBase("/privacy/")}>Конфиденциальность</a>
           <a href={withBase("/legal/")}>Исполнитель и условия</a>
+          <AnalyticsSettingsButton />
         </nav>
       </div>
     </footer>

@@ -5,6 +5,7 @@ import { CalculatorDialog } from "@/components/forms/CalculatorDialog";
 import { IntroGate } from "@/components/fx/IntroGate";
 import { PageCurtain } from "@/components/fx/PageCurtain";
 import { SmoothScroll } from "@/components/fx/SmoothScroll";
+import { Analytics } from "@/components/layout/Analytics";
 import { Footer } from "@/components/layout/Footer";
 import { Header } from "@/components/layout/Header";
 import { basePath, site } from "@/config/site";
@@ -77,6 +78,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <Footer />
         <CalculatorDialog />
         <PageCurtain />
+        <Analytics />
       </body>
     </html>
   );
