@@ -11,13 +11,16 @@ export function FinalCta() {
           <RevealWords as="h2" className="t-section" text={finalCta.title} />
           <p className="final-sub">{finalCta.text}</p>
         </div>
-        <div className="portfolio-contact glass-dark">
-          <p className="t-small soft">Telegram</p>
-          <a className="btn" href={site.telegramUrl} target="_blank" rel="noopener noreferrer">
-            <span>@{site.telegram}</span>
-            <ArrowUpRight className="btn-arrow" aria-hidden="true" />
+        <div className="contact-destination">
+          <a className="portfolio-contact glass-dark" href={site.telegramUrl} target="_blank" rel="noopener noreferrer">
+            <span className="contact-channel">
+              <span>Telegram</span>
+              <ArrowUpRight aria-hidden="true" />
+            </span>
+            <span className="contact-handle">@{site.telegram}</span>
+            <span className="contact-action">Написать сообщение</span>
           </a>
-          <p className="portfolio-contact-note">Ссылка откроет Telegram. Переписка ведётся в этом сервисе.</p>
+          <p className="portfolio-contact-note">Откроется Telegram. Переписка ведётся в этом сервисе.</p>
         </div>
       </div>
     </section>

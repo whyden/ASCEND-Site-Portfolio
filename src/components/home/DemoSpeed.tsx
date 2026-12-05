@@ -6,7 +6,7 @@ import { PhoneScreen } from "./PhoneScreen";
 export function DemoSpeed() {
   return (
     <>
-      <Glass light={false} className="sc-mock glass-inner" depth={0.7} max={6} aria-hidden="true">
+      <Glass className="sc-mock glass-inner" aria-hidden="true">
         <div className="sc-bar">
           <i />
           <i />
@@ -28,7 +28,7 @@ export function DemoSpeed() {
         </div>
       </Glass>
 
-      <Glass light={false} className="sc-race glass-inner" depth={1.7} max={8}>
+      <Glass className="sc-race glass-inner">
         <p>
           Сайт на чистом коде <b>до 1 с</b>
         </p>
@@ -43,7 +43,7 @@ export function DemoSpeed() {
         </span>
       </Glass>
 
-      <Glass light={false} className="sc-phone glass-inner" depth={2.2} max={10} aria-hidden="true">
+      <Glass className="sc-phone glass-inner" aria-hidden="true">
         <PhoneScreen />
       </Glass>
     </>

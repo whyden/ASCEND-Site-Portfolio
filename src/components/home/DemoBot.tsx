@@ -80,7 +80,7 @@ export function DemoBot() {
 
   return (
     <>
-      <Glass light={false} className="sc-chat glass-inner" depth={0.7} max={5}>
+      <Glass className="sc-chat glass-inner">
         <div className="sc-chat-head">
           <i>
             <Mark aria-hidden="true" />
@@ -106,17 +106,14 @@ export function DemoBot() {
       </Glass>
 
       <Glass
-        light={false}
         className={`sc-chat-lead glass-inner ${shown === MESSAGES.length ? "is-on" : ""}`}
-        depth={2}
-        max={9}
       >
         <small>Пример сценария</small>
         <b>Ответ на вопрос</b>
         <span>Навигация по услугам и этапам работы</span>
       </Glass>
 
-      <Glass light={false} className="sc-always glass-inner" depth={1.5} max={9}>
+      <Glass className="sc-always glass-inner">
         <b>24/7</b>
         <small>без выходных</small>
       </Glass>

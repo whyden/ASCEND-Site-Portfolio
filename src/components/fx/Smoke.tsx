@@ -5,7 +5,7 @@ import { observeMotionMode, prefersLiteEffects } from "@/lib/motion";
 
 // The background of the site: soft discs of out-of-focus light, like the bokeh of a lens focused on the logo.
 // The discs sit on three depths. The farther a layer, the larger and blurrier its discs, and the less it moves
-// when the cursor moves, so the picture has depth and the eye stays on the logo and the buttons.
+// during the ambient drift, so the picture has depth and the eye stays on the logo and the buttons.
 // A layer is blurred once and afterwards only slides (a transform), so nothing is redrawn while it moves.
 // Two palettes: grey-white discs on the black screens, white and grey discs on the fog ones.
 // The first screen builds the light palette too, and shows it while the flight into the logo turns the page to fog.
@@ -88,21 +88,14 @@ function buildStack(theme: Palette, w: number, h: number, keepMiddleFree: boolea
   return { root, layers };
 }
 
-// One loop for the whole page. It moves the layers with the cursor, and when the mouse rests the view drifts
-// slowly by itself. It runs only while some background is on screen.
+// One ambient loop for the page, independent of the pointer.
+// It runs only while a full-quality background is visible.
 const mounts = new Set<Mount>();
-const view = { px: 0, py: 0, tx: 0, ty: 0, moved: -1e9 };
+const view = { px: 0, py: 0 };
 let frame = 0;
 let listening = false;
 
 const clamp = (value: number, limit: number) => Math.max(-limit, Math.min(limit, value));
-
-function onPointerMove(event: PointerEvent) {
-  if (event.pointerType === "touch") return;
-  view.tx = (event.clientX / window.innerWidth - 0.5) * 2;
-  view.ty = (event.clientY / window.innerHeight - 0.5) * 2;
-  view.moved = performance.now();
-}
 
 function tick(now: number) {
   frame = 0;
@@ -111,12 +104,8 @@ function tick(now: number) {
   frame = requestAnimationFrame(tick);
 
   const t = now / 1000;
-  if (now - view.moved > 2600) {
-    view.tx = Math.sin(t * 0.22) * 0.7;
-    view.ty = Math.cos(t * 0.17) * 0.5;
-  }
-  view.px += (view.tx - view.px) * 0.07;
-  view.py += (view.ty - view.py) * 0.07;
+  view.px += (Math.sin(t * 0.22) * 0.7 - view.px) * 0.07;
+  view.py += (Math.cos(t * 0.17) * 0.5 - view.py) * 0.07;
   const small = window.innerWidth < 760;
   const ax = (small ? 26 : 64) * PARALLAX;
   const ay = (small ? 18 : 40) * PARALLAX;
@@ -150,7 +139,6 @@ function register(mount: Mount) {
   mounts.add(mount);
   if (!listening) {
     listening = true;
-    window.addEventListener("pointermove", onPointerMove, { passive: true });
     document.addEventListener("visibilitychange", wake);
   }
 }
@@ -159,7 +147,6 @@ function unregister(mount: Mount) {
   mounts.delete(mount);
   if (!mounts.size && listening) {
     listening = false;
-    window.removeEventListener("pointermove", onPointerMove);
     document.removeEventListener("visibilitychange", wake);
     cancelAnimationFrame(frame);
     frame = 0;

@@ -28,7 +28,6 @@ export function Services() {
           {services.items.map((item, index) => (
             <Glass
               as="article"
-              still
               key={item.id}
               className="gcard glass-card tone-dark"
               style={{ "--i": index } as CSSProperties}

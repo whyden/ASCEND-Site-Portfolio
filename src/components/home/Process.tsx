@@ -164,8 +164,8 @@ export function Process() {
             </div>
           </div>
 
-          <Glass className="process-right" light={false} depth={0.6} max={4} aria-hidden="true">
-            <Glass still className="pw glass-card tone-dark">
+          <Glass className="process-right" aria-hidden="true">
+            <Glass className="pw glass-card tone-dark">
               <div className="pw-bar">
                 <i />
                 <i />
