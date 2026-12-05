@@ -2,6 +2,8 @@
 
 import { useEffect, useRef } from "react";
 import { LETTERS, MARK, WORD_WIDTH } from "@/lib/logo";
+import { prefersLiteEffects } from "@/lib/motion";
+import { EFFECTS_EVENT } from "@/lib/effects";
 
 // Opening screen. State lasts only for the current page lifecycle.
 // The facets of the logo slide into place, the letters rise.
@@ -32,8 +34,10 @@ export function Intro() {
       // The first screen was empty behind the intro. Now that the intro is over it comes in piece by piece:
       // the styles read data-reveal, and the mark is taken off once the show is over.
       const html = document.documentElement;
-      html.setAttribute("data-reveal", "1");
-      window.setTimeout(() => html.removeAttribute("data-reveal"), 3400);
+      if (!prefersLiteEffects()) {
+        html.setAttribute("data-reveal", "1");
+        window.setTimeout(() => html.removeAttribute("data-reveal"), 3400);
+      } else html.removeAttribute("data-reveal");
       html.setAttribute("data-intro", "done");
       window.dispatchEvent(new Event("ascend:intro-done"));
     };
@@ -123,10 +127,13 @@ export function Intro() {
     timers.push(window.setTimeout(leave, 1850));
 
     const onKey = () => finish();
+    const onEffectsChange = () => { if (prefersLiteEffects()) finish(); };
     window.addEventListener("keydown", onKey);
+    window.addEventListener(EFFECTS_EVENT, onEffectsChange);
 
     return () => {
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener(EFFECTS_EVENT, onEffectsChange);
       timers.forEach(clearTimeout);
       running.forEach((animation) => animation.cancel());
       skipRef.current = () => {};

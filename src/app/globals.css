@@ -3015,26 +3015,26 @@ input[type="range"]::-moz-range-thumb {
   }
 }
 
-/* Lightweight mode: match LITE_EFFECTS_QUERY in lib/motion.ts.
-   A static radial background keeps the lighting without large filtered compositor layers. */
-@media (max-width: 999px), (hover: none), (pointer: coarse), (prefers-reduced-motion: reduce) {
-  .smoke-light {
+/* Lightweight visuals are selected by actual capability/performance, never just screen width.
+   data-effects defaults to lite when JavaScript is unavailable. */
+
+html[data-effects="lite"] .smoke-light {
     background:
       radial-gradient(ellipse at 18% 24%, rgba(232, 232, 230, 0.055), transparent 28%),
       radial-gradient(ellipse at 83% 64%, rgba(232, 232, 230, 0.07), transparent 25%),
       radial-gradient(ellipse at 35% 88%, rgba(232, 232, 230, 0.04), transparent 22%);
   }
-  .smoke.is-light .smoke-light {
+html[data-effects="lite"] .smoke.is-light .smoke-light {
     background:
       radial-gradient(ellipse at 15% 28%, rgba(255, 255, 255, 0.6), transparent 32%),
       radial-gradient(ellipse at 80% 70%, rgba(255, 255, 255, 0.5), transparent 30%);
   }
-  main section[id] { scroll-margin-top: 96px; }
-  .hero-scene { height: auto; }
-  .hero-stage { position: relative; height: auto; }
-  .hero-stage > .smoke { height: 100svh; }
-  .hero-body { position: relative; min-height: 100svh; }
-  .hero-statement {
+main section[id] { scroll-margin-top: 96px; }
+html[data-effects="lite"] .hero-scene { height: auto; }
+html[data-effects="lite"] .hero-stage { position: relative; height: auto; }
+html[data-effects="lite"] .hero-stage > .smoke { height: 100svh; }
+html[data-effects="lite"] .hero-body { position: relative; min-height: 100svh; }
+html[data-effects="lite"] .hero-statement {
     position: relative;
     min-height: 60svh;
     padding-block: 72px;
@@ -3042,20 +3042,24 @@ input[type="range"]::-moz-range-thumb {
     visibility: visible;
     background: var(--fog);
   }
-  .hero-statement .st-sub { opacity: 1; transform: none; }
-  .curtain, .case-dialog, .case-dialog::backdrop, .glass-inner, .header-bar, .menu {
+html[data-effects="lite"] .hero-statement .st-sub { opacity: 1; transform: none; }
+html[data-effects="lite"] .curtain, html[data-effects="lite"] .case-dialog, html[data-effects="lite"] .case-dialog::backdrop, html[data-effects="lite"] .glass-inner, html[data-effects="lite"] .header-bar, html[data-effects="lite"] .menu {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
-  .case-dialog { background: #101010; }
-  .case-dialog::backdrop { background: rgba(0, 0, 0, 0.78); }
-  .lit::after { display: none; }
-  .scene > *, .process-right { will-change: auto; }
-  .sc-page, .sc-track i, .ph-toast, .sc-typing i { animation: none; }
-  .sc-track i { transform: scaleX(0.55); }
-  .sc-track.is-fast i { transform: scaleX(1); }
-  .ph-toast { opacity: 1; transform: none; }
-}
+html[data-effects="lite"] .case-dialog { background: #101010; }
+html[data-effects="lite"] .case-dialog::backdrop { background: rgba(0, 0, 0, 0.78); }
+html[data-effects="lite"] .lit::after { display: none; }
+html[data-effects="lite"] .scene > *, html[data-effects="lite"] .process-right { will-change: auto; }
+html[data-effects="lite"] .sc-page, html[data-effects="lite"] .sc-track i, html[data-effects="lite"] .ph-toast, html[data-effects="lite"] .sc-typing i { animation: none; }
+html[data-effects="lite"] .sc-track i { transform: scaleX(0.55); }
+html[data-effects="lite"] .sc-track.is-fast i { transform: scaleX(1); }
+html[data-effects="lite"] .ph-toast { opacity: 1; transform: none; }
+
+html[data-effects="lite"] .hero-dive,
+html[data-effects="lite"] .hero-word,
+html[data-effects="lite"] .hero-studio,
+html[data-effects="lite"] .hero-actions .btn { animation: none; }
 
 /* Reduced motion: everything in place, no pinning and no flying
    ========================================================================== */

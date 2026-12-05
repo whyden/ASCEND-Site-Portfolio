@@ -1,4 +1,5 @@
 // Small helpers for animation, with no external libraries.
+import { EFFECTS_EVENT, FINE_POINTER_QUERY } from "./effects";
 
 export const clamp = (value: number, min = 0, max = 1) =>
   Math.min(max, Math.max(min, value));
@@ -12,23 +13,19 @@ export const smooth = (t: number) => t * t * (3 - 2 * t);
 export const prefersReducedMotion = () =>
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-// Keep this query aligned with the lightweight CSS mode in globals.css.
-export const LITE_EFFECTS_QUERY =
-  "(max-width: 999px), (hover: none), (pointer: coarse), (prefers-reduced-motion: reduce)";
+// Quality is selected before first paint and can be lowered if sustained frame drops are observed.
+export const prefersLiteEffects = () =>
+  prefersReducedMotion() || document.documentElement.dataset.effects !== "full";
 
-export const prefersLiteEffects = () => window.matchMedia(LITE_EFFECTS_QUERY).matches;
-
-// Recreate effects when the viewport/input/motion mode changes, releasing the old owner first.
 export function observeMotionMode(setup: () => void | (() => void)) {
-  const media = window.matchMedia(LITE_EFFECTS_QUERY);
+  const pointer = window.matchMedia(FINE_POINTER_QUERY);
   let dispose = setup();
-  const reset = () => {
-    dispose?.();
-    dispose = setup();
-  };
-  media.addEventListener("change", reset);
+  const reset = () => { dispose?.(); dispose = setup(); };
+  window.addEventListener(EFFECTS_EVENT, reset);
+  pointer.addEventListener("change", reset);
   return () => {
-    media.removeEventListener("change", reset);
+    window.removeEventListener(EFFECTS_EVENT, reset);
+    pointer.removeEventListener("change", reset);
     dispose?.();
   };
 }

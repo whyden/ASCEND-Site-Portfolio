@@ -4,11 +4,12 @@ import type Lenis from "lenis";
 import { useEffect } from "react";
 import { observeMotionMode, prefersLiteEffects } from "@/lib/motion";
 import { setLenis } from "@/lib/scroll";
+import { FINE_POINTER_QUERY } from "@/lib/effects";
 
-// Phones keep native scrolling and never download/start a continuous Lenis loop.
+// Native touch scrolling is kept in both quality modes. Lenis only enhances fine-pointer wheels.
 export function SmoothScroll() {
   useEffect(() => observeMotionMode(() => {
-    if (prefersLiteEffects()) return;
+    if (prefersLiteEffects() || !window.matchMedia(FINE_POINTER_QUERY).matches) return;
     let disposed = false;
     let instance: Lenis | null = null;
     const onIntroDone = () => instance?.start();
