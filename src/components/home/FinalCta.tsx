@@ -12,13 +12,9 @@ export function FinalCta() {
           <p className="final-sub">{finalCta.text}</p>
         </div>
         <div className="contact-destination">
-          <a className="portfolio-contact glass-dark" href={site.telegramUrl} target="_blank" rel="noopener noreferrer">
-            <span className="contact-channel">
-              <span>Telegram</span>
-              <ArrowUpRight aria-hidden="true" />
-            </span>
-            <span className="contact-handle">@{site.telegram}</span>
-            <span className="contact-action">Написать сообщение</span>
+          <a className="contact-button" href={site.telegramUrl} target="_blank" rel="noopener noreferrer">
+            <span>Telegram</span>
+            <ArrowUpRight className="contact-button-arrow" aria-hidden="true" />
           </a>
           <p className="portfolio-contact-note">Откроется Telegram. Переписка ведётся в этом сервисе.</p>
         </div>

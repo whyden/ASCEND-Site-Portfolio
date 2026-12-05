@@ -1,8 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
-import { ArrowUpRight, Chevron } from "@/components/brand/Logo";
-import { TransitionLink } from "@/components/fx/TransitionLink";
+import { Chevron } from "@/components/brand/Logo";
 import { RevealWords } from "@/components/fx/Reveal";
 import { Smoke } from "@/components/fx/Smoke";
 import { faq } from "@/data/content";
@@ -19,10 +18,6 @@ export function Faq() {
         <div className="faq-heading">
           <RevealWords className="faq-title" text={faq.title} />
           <p className="faq-intro">{faq.intro}</p>
-          <TransitionLink className="faq-cases" href="/cases">
-            <span>Смотреть кейсы</span>
-            <ArrowUpRight aria-hidden="true" />
-          </TransitionLink>
         </div>
         <div className="faq">
           {faq.items.map((item, index) => {
