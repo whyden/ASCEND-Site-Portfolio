@@ -15,7 +15,7 @@ export function Why() {
             <Reveal as="article" key={row.title} className="why-row">
               <p className="why-other">
                 <span className="sr-only">{why.otherLabel}: </span>
-                <span className="why-strike">{row.other}</span>
+                <span className="why-context">{row.other}</span>
               </p>
               <div className="why-ours">
                 <h3 className="t-h3">{row.title}</h3>

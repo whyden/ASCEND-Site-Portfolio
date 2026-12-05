@@ -15,7 +15,10 @@ export function Faq() {
     <section id="faq" className="section tone-fog sheet has-light-bg">
       <Smoke palette="light" logo={false} className="smoke-sticky" />
       <div className="wrap faq-grid">
-        <RevealWords className="t-screen" text={faq.title} />
+        <div className="faq-heading">
+          <RevealWords className="faq-title" text={faq.title} />
+          <p className="faq-intro">{faq.intro}</p>
+        </div>
         <div className="faq">
           {faq.items.map((item, index) => {
             const isOpen = open === index;

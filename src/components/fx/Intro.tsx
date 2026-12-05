@@ -2,8 +2,10 @@
 
 import { useEffect, useRef } from "react";
 import { LETTERS, MARK, WORD_WIDTH } from "@/lib/logo";
+import { prefersLiteEffects } from "@/lib/motion";
+import { EFFECTS_EVENT } from "@/lib/effects";
 
-// Opening screen, first visit of a session only.
+// Opening screen. State lasts only for the current page lifecycle.
 // The facets of the logo slide into place, the letters rise.
 // Then the mark flies to its place in the header while the black screen parts along the angle of the logo.
 // The word in the header appears from left to right once the mark has landed: see .header-word in globals.css.
@@ -32,14 +34,11 @@ export function Intro() {
       // The first screen was empty behind the intro. Now that the intro is over it comes in piece by piece:
       // the styles read data-reveal, and the mark is taken off once the show is over.
       const html = document.documentElement;
-      html.setAttribute("data-reveal", "1");
-      window.setTimeout(() => html.removeAttribute("data-reveal"), 3400);
+      if (!prefersLiteEffects()) {
+        html.setAttribute("data-reveal", "1");
+        window.setTimeout(() => html.removeAttribute("data-reveal"), 3400);
+      } else html.removeAttribute("data-reveal");
       html.setAttribute("data-intro", "done");
-      try {
-        sessionStorage.setItem("ascend-intro", "1");
-      } catch {
-        // Private mode: the intro will simply play again next time.
-      }
       window.dispatchEvent(new Event("ascend:intro-done"));
     };
     skipRef.current = finish;
@@ -128,10 +127,13 @@ export function Intro() {
     timers.push(window.setTimeout(leave, 1850));
 
     const onKey = () => finish();
+    const onEffectsChange = () => { if (prefersLiteEffects()) finish(); };
     window.addEventListener("keydown", onKey);
+    window.addEventListener(EFFECTS_EVENT, onEffectsChange);
 
     return () => {
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener(EFFECTS_EVENT, onEffectsChange);
       timers.forEach(clearTimeout);
       running.forEach((animation) => animation.cancel());
       skipRef.current = () => {};

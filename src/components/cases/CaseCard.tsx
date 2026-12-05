@@ -10,7 +10,7 @@ import { CaseCover } from "./CaseCover";
 // "Перейти на сайт" opens the site itself in a new tab.
 export function CaseCard({ item, onOpen }: { item: CaseStudy; onOpen: (from: DOMRect) => void }) {
   return (
-    <Glass as="article" still className="case-card">
+    <Glass as="article" className="case-card">
       <div className="case-preview">
         <CaseCover item={item} />
       </div>

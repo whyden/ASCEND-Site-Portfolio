@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Mark } from "@/components/brand/Logo";
 import { Glass } from "@/components/fx/Glass";
-import { prefersReducedMotion } from "@/lib/motion";
+import { observeMotionMode, prefersLiteEffects } from "@/lib/motion";
 
 // Scene for the card about bots: the bot types, answers and hands over a ready request.
 // The dialogue fits any business on purpose.
@@ -12,7 +12,7 @@ const MESSAGES = [
   { from: "client", text: "Здравствуйте! Сколько стоит ваша услуга?" },
   { from: "bot", text: "Добрый день! Подскажу. Какая у вас задача и какие сроки?" },
   { from: "client", text: "Нужно успеть к концу месяца." },
-  { from: "bot", text: "Успеем. Оставьте телефон, менеджер свяжется сегодня." },
+  { from: "bot", text: "Покажу этапы работы и помогу найти нужный раздел." },
 ];
 
 const TYPING_MS = 1000;
@@ -24,9 +24,14 @@ export function DemoBot() {
   const [shown, setShown] = useState(MESSAGES.length);
   const [typing, setTyping] = useState(false);
 
-  useEffect(() => {
+  useEffect(() => observeMotionMode(() => {
     const element = ref.current;
-    if (!element || prefersReducedMotion()) return;
+    if (!element) return;
+    if (prefersLiteEffects()) {
+      setShown(MESSAGES.length);
+      setTyping(false);
+      return;
+    }
 
     let alive = true;
     let visible = false;
@@ -71,17 +76,17 @@ export function DemoBot() {
       window.clearTimeout(timer);
       observer.disconnect();
     };
-  }, []);
+  }), []);
 
   return (
     <>
-      <Glass light={false} className="sc-chat glass-inner" depth={0.7} max={5}>
+      <Glass className="sc-chat glass-inner">
         <div className="sc-chat-head">
           <i>
             <Mark aria-hidden="true" />
           </i>
           Бот-консультант
-          <small>Отвечает сразу</small>
+          <small>Пример диалога</small>
         </div>
         <div ref={ref} className="sc-chat-body" aria-live="off">
           {MESSAGES.map((message, index) => (
@@ -101,17 +106,14 @@ export function DemoBot() {
       </Glass>
 
       <Glass
-        light={false}
         className={`sc-chat-lead glass-inner ${shown === MESSAGES.length ? "is-on" : ""}`}
-        depth={2}
-        max={9}
       >
-        <small>Telegram, только что</small>
-        <b>Новая заявка</b>
-        <span>Задача, сроки и телефон клиента</span>
+        <small>Пример сценария</small>
+        <b>Ответ на вопрос</b>
+        <span>Навигация по услугам и этапам работы</span>
       </Glass>
 
-      <Glass light={false} className="sc-always glass-inner" depth={1.5} max={9}>
+      <Glass className="sc-always glass-inner">
         <b>24/7</b>
         <small>без выходных</small>
       </Glass>

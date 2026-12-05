@@ -1,5 +1,5 @@
 // Portfolio. Add a new object here and its card appears on the site, three cards per page.
-// Empty places in the last row are filled with an invitation: "Здесь может быть ваш сайт".
+// The grid contains completed projects only.
 //
 // shots: screenshots in public/cases/<folder>/. "desktop" is the first screen on a computer, 1440×900,
 // "phone" the first screen on a phone, 390×844, "more" a few other screens of the site.

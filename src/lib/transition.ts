@@ -1,5 +1,5 @@
 // Page change: a diagonal curtain covers the screen, the route changes, the curtain leaves.
-import { prefersReducedMotion } from "./motion";
+import { prefersLiteEffects } from "./motion";
 
 type Curtain = { cover: () => Promise<void> };
 
@@ -10,6 +10,6 @@ export const registerCurtain = (value: Curtain | null) => {
 };
 
 export async function coverPage() {
-  if (!curtain || prefersReducedMotion()) return;
+  if (!curtain || prefersLiteEffects()) return;
   await curtain.cover();
 }

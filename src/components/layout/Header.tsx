@@ -36,7 +36,7 @@ export function Header() {
   return (
     <>
       {/* The header is always dark glass and always on screen.
-          The cases have their own page, so their link is a button with an arrow, next to the request button. */}
+          The cases have their own page. The contact link leads to the portfolio contact block. */}
       <header className="site-header" data-menu={open}>
         <div className="header-bar">
           <TransitionLink href="/" className="header-logo" aria-label="ASCEND, на главную" onClick={close}>
@@ -61,7 +61,7 @@ export function Header() {
               <ArrowUpRight className="header-arrow" aria-hidden="true" />
             </TransitionLink>
             <TransitionLink href="/#contact" className="btn header-cta">
-              <span>Оставить заявку</span>
+              <span>Контакты</span>
             </TransitionLink>
           </nav>
 
@@ -92,7 +92,7 @@ export function Header() {
           ))}
         </nav>
         <TransitionLink href="/#contact" className="btn btn-solid menu-cta" onClick={close}>
-          <span>Оставить заявку</span>
+          <span>Контакты</span>
         </TransitionLink>
       </div>
     </>
