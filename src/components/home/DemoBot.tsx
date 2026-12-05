@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Mark } from "@/components/brand/Logo";
 import { Glass } from "@/components/fx/Glass";
-import { prefersReducedMotion } from "@/lib/motion";
+import { observeMotionMode, prefersLiteEffects } from "@/lib/motion";
 
 // Scene for the card about bots: the bot types, answers and hands over a ready request.
 // The dialogue fits any business on purpose.
@@ -24,9 +24,14 @@ export function DemoBot() {
   const [shown, setShown] = useState(MESSAGES.length);
   const [typing, setTyping] = useState(false);
 
-  useEffect(() => {
+  useEffect(() => observeMotionMode(() => {
     const element = ref.current;
-    if (!element || prefersReducedMotion()) return;
+    if (!element) return;
+    if (prefersLiteEffects()) {
+      setShown(MESSAGES.length);
+      setTyping(false);
+      return;
+    }
 
     let alive = true;
     let visible = false;
@@ -71,7 +76,7 @@ export function DemoBot() {
       window.clearTimeout(timer);
       observer.disconnect();
     };
-  }, []);
+  }), []);
 
   return (
     <>

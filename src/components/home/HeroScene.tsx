@@ -5,7 +5,7 @@ import { Mark, Wordmark } from "@/components/brand/Logo";
 import { Smoke } from "@/components/fx/Smoke";
 import { TransitionLink } from "@/components/fx/TransitionLink";
 import { hero } from "@/data/content";
-import { clamp, prefersReducedMotion, range, smooth, subscribeScroll } from "@/lib/motion";
+import { clamp, observeMotionMode, prefersLiteEffects, range, smooth, subscribeScroll } from "@/lib/motion";
 
 // First screen, a long scene in three parts.
 // 1. The logo in the middle, ASCEND STUDIO under it and two buttons.
@@ -51,7 +51,7 @@ export function HeroScene() {
   const markRef = useRef<SVGSVGElement>(null);
   const lightMix = useRef(0);
 
-  useEffect(() => {
+  useEffect(() => observeMotionMode(() => {
     const scene = sceneRef.current;
     const stage = stageRef.current;
     const body = bodyRef.current;
@@ -61,10 +61,20 @@ export function HeroScene() {
     const lean = stage?.querySelector<HTMLElement>(".smoke-lean");
     const statement = stage?.querySelector<HTMLElement>(".hero-statement");
     if (!scene || !stage || !body || !mark || !logo || !light || !statement) return;
+    const resetScene = () => {
+      logo.style.removeProperty("transform");
+      light.style.removeProperty("opacity");
+      for (const property of ["opacity", "transform", "visibility"]) body.style.removeProperty(property);
+      for (const property of ["opacity", "transform", "visibility", "clip-path", "--s"]) statement.style.removeProperty(property);
+      stage.style.removeProperty("--s");
+      stage.classList.remove("is-through");
+      lightMix.current = 0;
+    };
     mark.style.opacity = "1";
-    if (prefersReducedMotion()) {
+    if (prefersLiteEffects()) {
+      // Normal-flow mobile hero avoids huge scaled SVGs and a per-scroll clipping mask.
       stage.style.setProperty("--s", "1");
-      return;
+      return resetScene;
     }
 
     let base = { left: 0, top: 0, width: 1, height: 1 };
@@ -158,7 +168,9 @@ export function HeroScene() {
 
     measure();
     const stop = subscribeScroll(update);
+    let alive = true;
     const onResize = () => {
+      if (!alive) return;
       measure();
       update();
     };
@@ -166,10 +178,12 @@ export function HeroScene() {
     document.fonts?.ready.then(onResize).catch(() => {});
 
     return () => {
+      alive = false;
       stop();
       window.removeEventListener("resize", onResize);
+      resetScene();
     };
-  }, []);
+  }), []);
 
   return (
     <section ref={sceneRef} className="hero-scene" aria-label="Главный экран">

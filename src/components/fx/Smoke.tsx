@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, type ReactNode } from "react";
-import { prefersReducedMotion } from "@/lib/motion";
+import { observeMotionMode, prefersLiteEffects } from "@/lib/motion";
 
 // The background of the site: soft discs of out-of-focus light, like the bokeh of a lens focused on the logo.
 // The discs sit on three depths. The farther a layer, the larger and blurrier its discs, and the less it moves
@@ -107,9 +107,8 @@ function onPointerMove(event: PointerEvent) {
 function tick(now: number) {
   frame = 0;
   const active = [...mounts].filter((mount) => mount.visible);
-  if (!active.length) return;
+  if (!active.length || document.hidden) return;
   frame = requestAnimationFrame(tick);
-  if (document.hidden) return;
 
   const t = now / 1000;
   if (now - view.moved > 2600) {
@@ -144,7 +143,7 @@ function tick(now: number) {
 }
 
 function wake() {
-  if (!frame && [...mounts].some((mount) => mount.visible)) frame = requestAnimationFrame(tick);
+  if (!document.hidden && !frame && [...mounts].some((mount) => mount.visible)) frame = requestAnimationFrame(tick);
 }
 
 function register(mount: Mount) {
@@ -181,10 +180,11 @@ type SmokeProps = {
 export function Smoke({ className = "", palette = "dark", logo = true, mixRef, children }: SmokeProps) {
   const slotRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
+  useEffect(() => observeMotionMode(() => {
     const slot = slotRef.current;
     if (!slot) return;
-    const still = prefersReducedMotion();
+    // Phones use the static CSS background: no blurred layers, observers or animation loop.
+    if (prefersLiteEffects()) return;
     let size = { w: 0, h: 0 };
 
     const mount: Mount = {
@@ -233,19 +233,19 @@ export function Smoke({ className = "", palette = "dark", logo = true, mixRef, c
 
     const seen = new IntersectionObserver(([entry]) => {
       mount.visible = entry.isIntersecting;
-      if (!still) wake();
+      wake();
     });
     seen.observe(slot);
-    if (!still) register(mount);
+    register(mount);
 
     return () => {
       window.clearTimeout(timer);
       sizes.disconnect();
       seen.disconnect();
-      if (!still) unregister(mount);
+      unregister(mount);
       Object.values(mount.stacks).forEach((stack) => stack.root.remove());
     };
-  }, [palette, logo, mixRef]);
+  }), [palette, logo, mixRef]);
 
   return (
     <div className={`smoke is-${palette} ${className}`} aria-hidden="true">

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { ArrowUpRight } from "@/components/brand/Logo";
 import { TransitionLink } from "@/components/fx/TransitionLink";
 import { siteHost, type CaseStudy } from "@/data/cases";
-import { prefersReducedMotion } from "@/lib/motion";
+import { prefersLiteEffects } from "@/lib/motion";
 import { pauseScroll, resumeScroll } from "@/lib/scroll";
 import { BrowserShot, CasePreview, PhoneShot } from "./CasePreview";
 
@@ -18,6 +18,7 @@ type Props = { item: CaseStudy | null; from: DOMRect | null; onClose: () => void
 export function CaseDialog({ item, from, onClose }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const closingRef = useRef(false);
+  const lockedRef = useRef(false);
 
   // Open as soon as a case is chosen, growing out of its card.
   useEffect(() => {
@@ -27,7 +28,8 @@ export function CaseDialog({ item, from, onClose }: Props) {
     dialog.showModal();
     dialog.scrollTop = 0;
     pauseScroll();
-    if (!from || prefersReducedMotion()) return;
+    lockedRef.current = true;
+    if (!from || prefersLiteEffects()) return;
     const to = dialog.getBoundingClientRect();
     const scale = from.width / to.width;
     const dx = from.left + from.width / 2 - (to.left + to.width / 2);
@@ -45,7 +47,7 @@ export function CaseDialog({ item, from, onClose }: Props) {
     const dialog = dialogRef.current;
     if (!dialog?.open || closingRef.current) return;
     closingRef.current = true;
-    if (prefersReducedMotion()) {
+    if (prefersLiteEffects()) {
       dialog.close();
       return;
     }
@@ -65,8 +67,13 @@ export function CaseDialog({ item, from, onClose }: Props) {
       event.preventDefault();
       requestClose();
     };
-    const onClosed = () => {
+    const releaseScroll = () => {
+      if (!lockedRef.current) return;
+      lockedRef.current = false;
       resumeScroll();
+    };
+    const onClosed = () => {
+      releaseScroll();
       onClose();
     };
     dialog.addEventListener("cancel", onCancel);
@@ -74,6 +81,8 @@ export function CaseDialog({ item, from, onClose }: Props) {
     return () => {
       dialog.removeEventListener("cancel", onCancel);
       dialog.removeEventListener("close", onClosed);
+      releaseScroll();
+      if (dialog.open) dialog.close();
     };
   }, [onClose, requestClose]);
 

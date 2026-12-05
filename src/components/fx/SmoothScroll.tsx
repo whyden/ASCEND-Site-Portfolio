@@ -1,28 +1,35 @@
 "use client";
 
-import Lenis from "lenis";
+import type Lenis from "lenis";
 import { useEffect } from "react";
-import { prefersReducedMotion } from "@/lib/motion";
+import { observeMotionMode, prefersLiteEffects } from "@/lib/motion";
 import { setLenis } from "@/lib/scroll";
 
-// Smooth wheel scrolling on a computer. Phones keep their native scrolling.
+// Phones keep native scrolling and never download/start a continuous Lenis loop.
 export function SmoothScroll() {
-  useEffect(() => {
-    if (prefersReducedMotion()) return;
-    const lenis = new Lenis({ autoRaf: true, lerp: 0.11, wheelMultiplier: 1 });
-    setLenis(lenis);
-
-    const introPlaying = window.__ascendIntro === "play";
-    if (introPlaying) lenis.stop();
-    const onIntroDone = () => lenis.start();
+  useEffect(() => observeMotionMode(() => {
+    if (prefersLiteEffects()) return;
+    let disposed = false;
+    let instance: Lenis | null = null;
+    const onIntroDone = () => instance?.start();
     window.addEventListener("ascend:intro-done", onIntroDone);
 
+    void import("lenis").then(({ default: Lenis }) => {
+      if (disposed) return;
+      instance = new Lenis({ autoRaf: true, lerp: 0.11, wheelMultiplier: 1 });
+      setLenis(instance);
+      if (window.__ascendIntro === "play") instance.stop();
+    }).catch(() => {
+      // Native scrolling remains available if the optional desktop chunk fails.
+    });
+
     return () => {
+      disposed = true;
       window.removeEventListener("ascend:intro-done", onIntroDone);
       setLenis(null);
-      lenis.destroy();
+      instance?.destroy();
     };
-  }, []);
+  }), []);
 
   return null;
 }

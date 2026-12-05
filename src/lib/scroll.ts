@@ -1,14 +1,29 @@
 // One shared smooth scroll instance, used by links and dialogs.
 import type Lenis from "lenis";
+import { prefersReducedMotion } from "./motion";
 
 let instance: Lenis | null = null;
+let locks = 0;
+let previousOverflow = "";
 
 export const setLenis = (value: Lenis | null) => {
   instance = value;
+  if (locks) instance?.stop();
 };
 
-export const pauseScroll = () => instance?.stop();
-export const resumeScroll = () => instance?.start();
+// Dialogs must also lock the native document on phones, where Lenis is not installed.
+export const pauseScroll = () => {
+  if (locks++ === 0) {
+    previousOverflow = document.documentElement.style.overflow;
+    document.documentElement.style.overflow = "hidden";
+  }
+  instance?.stop();
+};
+export const resumeScroll = () => {
+  if (!locks || --locks) return;
+  document.documentElement.style.overflow = previousOverflow;
+  instance?.start();
+};
 export const refreshScroll = () => instance?.resize();
 
 export function scrollToTop() {
@@ -28,7 +43,7 @@ export function scrollToElement(element: HTMLElement, offset = 0) {
     instance.scrollTo(element, { offset, force: true, duration: 1 });
   } else {
     const top = element.getBoundingClientRect().top + window.scrollY + offset;
-    window.scrollTo({ top, behavior: "smooth" });
+    window.scrollTo({ top, behavior: prefersReducedMotion() ? "instant" : "smooth" });
   }
 }
 
@@ -38,6 +53,6 @@ export function scrollToId(id: string, immediate = false) {
   if (instance) {
     instance.scrollTo(target, { immediate, force: true, duration: 1.4 });
   } else {
-    target.scrollIntoView({ behavior: immediate ? "auto" : "smooth" });
+    target.scrollIntoView({ behavior: immediate || prefersReducedMotion() ? "instant" : "smooth" });
   }
 }

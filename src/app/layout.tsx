@@ -8,6 +8,7 @@ import { LegacyPrivacyCleanup } from "@/components/layout/LegacyPrivacyCleanup";
 import { Footer } from "@/components/layout/Footer";
 import { Header } from "@/components/layout/Header";
 import { basePath, site } from "@/config/site";
+import { LITE_EFFECTS_QUERY } from "@/lib/motion";
 import "./globals.css";
 
 const jost = Jost({
@@ -58,7 +59,7 @@ export const viewport: Viewport = {
 
 // Runs before first paint and decides whether the intro plays: only on the main page,
 // without persistent browser storage, respecting reduced motion. The timer is a safety net if scripts fail.
-const INTRO_SCRIPT = `(function(){var d=document.documentElement,s="done";try{if((location.pathname==="${basePath}/"||location.pathname==="${basePath}")&&!location.hash&&!matchMedia("(prefers-reduced-motion: reduce)").matches)s="play"}catch(e){}window.__ascendIntro=s;d.setAttribute("data-intro",s);if(s==="play")setTimeout(function(){if(window.__ascendIntro==="play"){window.__ascendIntro="done";d.setAttribute("data-intro","done")}},7000)})()`;
+const INTRO_SCRIPT = `(function(){var d=document.documentElement,s="done";try{if((location.pathname==="${basePath}/"||location.pathname==="${basePath}")&&!location.hash&&!matchMedia("${LITE_EFFECTS_QUERY}").matches)s="play"}catch(e){}window.__ascendIntro=s;d.setAttribute("data-intro",s);if(s==="play")setTimeout(function(){if(window.__ascendIntro==="play"){window.__ascendIntro="done";d.setAttribute("data-intro","done");window.dispatchEvent(new Event("ascend:intro-done"))}},7000)})()`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (

@@ -12,6 +12,27 @@ export const smooth = (t: number) => t * t * (3 - 2 * t);
 export const prefersReducedMotion = () =>
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+// Keep this query aligned with the lightweight CSS mode in globals.css.
+export const LITE_EFFECTS_QUERY =
+  "(max-width: 999px), (hover: none), (pointer: coarse), (prefers-reduced-motion: reduce)";
+
+export const prefersLiteEffects = () => window.matchMedia(LITE_EFFECTS_QUERY).matches;
+
+// Recreate effects when the viewport/input/motion mode changes, releasing the old owner first.
+export function observeMotionMode(setup: () => void | (() => void)) {
+  const media = window.matchMedia(LITE_EFFECTS_QUERY);
+  let dispose = setup();
+  const reset = () => {
+    dispose?.();
+    dispose = setup();
+  };
+  media.addEventListener("change", reset);
+  return () => {
+    media.removeEventListener("change", reset);
+    dispose?.();
+  };
+}
+
 let lastScrollAt = -Infinity;
 let watchingScroll = false;
 
@@ -32,20 +53,22 @@ export function scrolledRecently(ms = 160) {
 
 // Calls the callback at most once per frame on scroll and resize, and once right away.
 export function subscribeScroll(callback: () => void) {
-  let queued = false;
+  let frame: number | null = null;
+  let disposed = false;
   const run = () => {
-    queued = false;
-    callback();
+    frame = null;
+    if (!disposed) callback();
   };
   const onChange = () => {
-    if (queued) return;
-    queued = true;
-    requestAnimationFrame(run);
+    if (disposed || frame !== null) return;
+    frame = requestAnimationFrame(run);
   };
   window.addEventListener("scroll", onChange, { passive: true });
   window.addEventListener("resize", onChange);
   callback();
   return () => {
+    disposed = true;
+    if (frame !== null) cancelAnimationFrame(frame);
     window.removeEventListener("scroll", onChange);
     window.removeEventListener("resize", onChange);
   };

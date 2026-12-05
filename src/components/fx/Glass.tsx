@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, type ElementType, type HTMLAttributes } from "react";
 import { addLight, addTilt } from "@/lib/pointer";
+import { observeMotionMode, prefersLiteEffects } from "@/lib/motion";
 
 type GlassProps = HTMLAttributes<HTMLElement> & {
   as?: ElementType;
@@ -31,16 +32,16 @@ export function Glass({
 }: GlassProps) {
   const ref = useRef<HTMLElement>(null);
 
-  useEffect(() => {
+  useEffect(() => observeMotionMode(() => {
     const element = ref.current;
-    if (!element) return;
+    if (!element || prefersLiteEffects()) return;
     const stopLight = light ? addLight(element) : undefined;
     const stopTilt = still ? undefined : addTilt(element, { depth, max, float });
     return () => {
       stopLight?.();
       stopTilt?.();
     };
-  }, [depth, max, float, still, light]);
+  }), [depth, max, float, still, light]);
 
   const Tag = as;
   return (
