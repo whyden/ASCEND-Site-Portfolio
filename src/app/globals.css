@@ -1787,12 +1787,16 @@ input[type="range"]::-moz-range-thumb {
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
 }
 
-/* Process: a site comes together while you scroll
+/* Process: three workflow steps on the left synchronized with the scroll-driven 3D video on the right
    ========================================================================== */
 .process {
+  position: relative;
   background: var(--bg);
   color: var(--fg);
   padding-block: clamp(90px, 11vw, 150px) calc(clamp(72px, 9vw, 120px) + var(--sheet));
+}
+.process-stage {
+  position: relative;
 }
 .process-grid {
   position: relative;
@@ -1804,6 +1808,7 @@ input[type="range"]::-moz-range-thumb {
   display: grid;
   gap: clamp(22px, 3svh, 40px);
   min-width: 0;
+  color: #ffffff;
 }
 .rail-wrap {
   position: relative;
@@ -1814,14 +1819,14 @@ input[type="range"]::-moz-range-thumb {
   top: 22px;
   width: 2px;
   border-radius: 2px;
-  background: rgba(0, 0, 0, 0.14);
+  background: rgba(255, 255, 255, 0.22);
 }
 .rail i {
   display: block;
   width: 100%;
   height: var(--filled, 0);
   border-radius: 2px;
-  background: var(--fg);
+  background: #ffffff;
 }
 
 .step {
@@ -1842,225 +1847,77 @@ input[type="range"]::-moz-range-thumb {
   border-radius: 50%;
   font-size: 14px;
   font-weight: 600;
-  background: rgba(255, 255, 255, 0.55);
-  border: 1px solid rgba(0, 0, 0, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  color: #ffffff;
   transition:
     background-color 0.5s var(--ease-rise),
+    border-color 0.5s var(--ease-rise),
     color 0.5s var(--ease-rise);
 }
 .step.is-on .step-dot {
-  background: var(--fg);
-  color: var(--fog);
+  background: #ffffff;
+  border-color: #ffffff;
+  color: #000000;
 }
 .step p {
   margin-top: 5px;
   max-width: 46ch;
   font-size: 15px;
-  color: #4b4b4b;
+  color: rgba(255, 255, 255, 0.78);
 }
 .process-right {
   position: relative;
   min-width: 0;
-}
-.pw {
-  border-radius: 26px;
-  overflow: hidden;
-  transform-origin: 0 50%;
-}
-.pw-bar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 12px 15px;
-  border-bottom: 1px solid rgba(232, 232, 230, 0.1);
-  font-size: 12.5px;
-  color: var(--smoke);
-}
-.pw-bar i {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: rgba(232, 232, 230, 0.24);
-}
-.pw-address {
-  flex: 1;
-  min-width: 0;
-  margin-left: 8px;
-  padding: 5px 12px;
-  border-radius: 9px;
-  background: rgba(232, 232, 230, 0.08);
-}
-.pw-body {
   display: grid;
-  gap: 12px;
-  padding: 18px;
+  place-items: center;
 }
-.pw-block {
+.process-media {
   position: relative;
-  min-width: 0;
+  width: 100%;
+  max-width: 1160px;
+  aspect-ratio: 912 / 456;
+  -webkit-mask-image: radial-gradient(ellipse 98% 96% at 50% 50%, #000 76%, transparent 100%);
+  mask-image: radial-gradient(ellipse 98% 96% at 50% 50%, #000 76%, transparent 100%);
 }
-.pw-sketch {
+.process-media-poster,
+.process-media-video {
   position: absolute;
   inset: 0;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  padding-inline: 16px;
-  border-radius: 14px;
-  background: rgba(232, 232, 230, 0.1);
-  font-size: 13.5px;
-  font-weight: 500;
-  color: #c4c4c2;
-  transform-origin: left;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  pointer-events: none;
+  user-select: none;
+}
+.process-media-poster {
+  opacity: 1;
+}
+.process-media-poster.is-hidden {
   opacity: 0;
 }
-.pw-hero {
-  position: relative;
-  overflow: hidden;
-  padding: clamp(18px, 2.4vw, 32px);
-  border-radius: 16px;
-  background:
-    radial-gradient(90% 130% at 84% 6%, rgba(232, 232, 230, 0.36), rgba(232, 232, 230, 0.05) 58%),
-    #0a0a0a;
+.process-media-video {
+  opacity: 0;
+  transition: opacity 220ms ease-out;
 }
-.pw-hero svg {
-  position: absolute;
-  right: 4%;
-  top: 10%;
-  width: 34%;
-  height: auto;
-  color: rgba(232, 232, 230, 0.26);
-}
-.pw-hero b {
-  position: relative;
-  display: block;
-  font: 300 clamp(26px, 2.6vw, 40px) / 1.06 var(--display);
-}
-.pw-hero span {
-  position: relative;
-  display: block;
-  max-width: 30ch;
-  margin-top: 6px;
-  font-size: 13.5px;
-  color: #cfcfcd;
-}
-.pw-hero em {
-  position: relative;
-  display: inline-block;
-  margin-top: 14px;
-  padding: 9px 14px;
-  font-style: normal;
-  font-size: 13px;
-  font-weight: 600;
-  border-radius: 10px;
-  background: rgba(232, 232, 230, 0.16);
-  border: 1px solid rgba(232, 232, 230, 0.4);
-}
-.pw-calc {
-  display: grid;
-  gap: 8px;
-  padding: 14px 16px;
-  border-radius: 14px;
-  background: rgba(232, 232, 230, 0.07);
-  font-size: 13.5px;
-}
-.pw-calc > span:first-child {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 12px;
-}
-.pw-calc strong {
-  font: 300 26px / 1 var(--display);
-}
-.pw-tiles {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-}
-.pw-tiles span {
-  display: flex;
-  align-items: flex-end;
-  aspect-ratio: 16 / 9;
-  padding: 9px 11px;
-  border-radius: 12px;
-  font-size: 12.5px;
-  font-weight: 500;
-  background: linear-gradient(145deg, rgba(232, 232, 230, 0.24), rgba(232, 232, 230, 0.05));
-}
-.pw-tools {
-  position: absolute;
-  right: -16px;
-  top: 18%;
-  display: grid;
-  gap: 8px;
-  justify-items: end;
-}
-.pw-tools span {
-  padding: 8px 13px;
-  border-radius: 12px;
-  font-size: 13px;
-  font-weight: 600;
-}
-.pw-phone {
-  position: absolute;
-  right: -14px;
-  bottom: -18px;
-  width: clamp(120px, 23%, 168px);
-  aspect-ratio: 9 / 18.5;
-  overflow: hidden;
-  border-radius: 24px;
-}
-/* The checks touch only the bottom edge of the window (it gets smaller at launch), below the tiles,
-   so no text is covered. */
-.pw-checks {
-  position: absolute;
-  left: -14px;
-  bottom: -64px;
-  display: grid;
-  gap: 6px;
-  padding: 14px 16px;
-  border-radius: 18px;
-  font-size: 13.5px;
-  font-weight: 500;
-}
-.pw-checks li {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.pw-checks li::before {
-  content: "";
-  flex: none;
-  width: 17px;
-  height: 17px;
-  border-radius: 50%;
-  background: var(--fog) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 8.3l2.4 2.3 4.6-5' fill='none' stroke='%23111' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-}
-.pw-lead {
-  position: absolute;
-  right: 7%;
-  top: -26px;
-  display: grid;
-  padding: 12px 16px;
-  border-radius: 16px;
-  font-size: 13px;
-}
-.pw-lead b {
-  font: 400 19px / 1.2 var(--display);
-}
-.pw-lead small {
-  font-size: 12px;
-  color: var(--smoke);
+.process-media-video.is-ready {
+  opacity: 1;
 }
 @media (min-width: 1000px) {
   .process-grid {
-    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    grid-template-columns: minmax(0, 4.1fr) minmax(0, 7.9fr);
+    gap: clamp(20px, 2.5vw, 40px);
+  }
+  .process-media {
+    width: 108%;
+    max-width: none;
+    transform: translateX(6.5%);
   }
 }
 @media (min-width: 1000px) and (min-height: 640px) {
   .process {
-    height: 340svh;
+    height: 280svh;
     padding-block: 0;
   }
   .process-stage {
@@ -2077,48 +1934,6 @@ input[type="range"]::-moz-range-thumb {
   }
   .step.is-on {
     opacity: 1;
-  }
-}
-/* Narrow and low screens, where the window is not pinned: nothing floats over it. The checks and
-   the first request stand under it, one to the left and one to the right, and the phone beside them where there is room. */
-@media (max-width: 999px), (max-height: 639px) {
-  .process-right {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 12px 16px;
-    align-items: start;
-  }
-  .pw {
-    grid-column: 1 / -1;
-  }
-  .pw-tools {
-    display: none;
-  }
-  .pw-checks,
-  .pw-lead,
-  .pw-phone {
-    position: relative;
-    inset: auto;
-  }
-  .pw-checks {
-    grid-area: 2 / 1;
-    justify-self: start;
-  }
-  .pw-lead {
-    grid-area: 3 / 1;
-    justify-self: end;
-  }
-  .pw-phone {
-    grid-area: 2 / 2 / span 2;
-    width: 150px;
-  }
-}
-@media (max-width: 560px) {
-  .process-right {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .pw-phone {
-    display: none;
   }
 }
 
@@ -3031,6 +2846,17 @@ html[data-effects="lite"] .hero-dive,
 html[data-effects="lite"] .hero-word,
 html[data-effects="lite"] .hero-studio,
 html[data-effects="lite"] .hero-actions .btn { animation: none; }
+html[data-effects="lite"] .process {
+  height: auto;
+  padding-block: clamp(90px, 11vw, 150px) calc(clamp(72px, 9vw, 120px) + var(--sheet));
+}
+html[data-effects="lite"] .process-stage {
+  position: static;
+  height: auto;
+}
+html[data-effects="lite"] .step {
+  opacity: 1;
+}
 
 /* Reduced motion: everything in place, no pinning and no flying
    ========================================================================== */
