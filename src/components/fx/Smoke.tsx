@@ -1,242 +1,154 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
-import { observeMotionMode, prefersLiteEffects } from "@/lib/motion";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { withBase } from "@/config/site";
+import { observeMotionMode, prefersLiteEffects, subscribeScroll } from "@/lib/motion";
 
-// The background of the site: soft discs of out-of-focus light, like the bokeh of a lens focused on the logo.
-// The discs sit on three depths. The farther a layer, the larger and blurrier its discs, and the less it moves
-// during the ambient drift, so the picture has depth and the eye stays on the logo and the buttons.
-// A layer is blurred once and afterwards only slides (a transform), so nothing is redrawn while it moves.
-// Two palettes: grey-white discs on the black screens, white and grey discs on the fog ones.
-// The first screen builds the light palette too, and shows it while the flight into the logo turns the page to fog.
-// The file is still called Smoke: that is what the background used to be, and the class names follow it.
+// Ambient smoked-glass video background replacing the old bokeh circles.
+// Two palettes: moody dark glass on black screens, soft inverted silver glass on fog screens.
+// Plays a seamless ping-pong loop in full mode while visible; disabled in lite / reduced-motion modes.
 
 type Palette = "dark" | "light";
-type Layer = { depth: number; el: HTMLElement };
-type Stack = { root: HTMLElement; layers: Layer[] };
-type Mount = {
-  slot: HTMLElement;
-  visible: boolean;
-  stacks: Partial<Record<Palette, Stack>>;
-  mixRef?: { current: number };
-  lastMix: number;
-  build: (theme: Palette) => void;
-};
-
-// How far the layers follow the cursor: 1 is the strongest setting of the demo, 0.2 is the one that was chosen.
-const PARALLAX = 0.2;
-// How blurred the discs are: 1 is the setting of the demo.
-const BLUR = 1;
-// A layer is a little larger than its section, so it can slide without showing an edge.
-const OVER = 40;
-
-const GROUPS = [
-  { depth: 0.18, count: 12, r0: 55, r1: 120, blur: 16, a0: 0.05, a1: 0.1 },
-  { depth: 0.5, count: 12, r0: 30, r1: 75, blur: 9, a0: 0.07, a1: 0.14 },
-  { depth: 1, count: 9, r0: 14, r1: 42, blur: 3, a0: 0.09, a1: 0.18 },
-];
-
-// A small seeded generator, so the discs are in the same places on every visit.
-function rng(seed: number) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-// The discs of one palette, on three layers. With a logo on the screen, the middle is kept free of them.
-function buildStack(theme: Palette, w: number, h: number, keepMiddleFree: boolean): Stack {
-  const root = document.createElement("div");
-  root.className = `bk-stack is-${theme}`;
-  const r = rng(7);
-  const dark = theme === "dark";
-  const scale = Math.max(0.5, Math.min(1, w / 1300));
-  const layers: Layer[] = GROUPS.map((group) => {
-    const layer = document.createElement("div");
-    layer.className = "bk-layer";
-    const inner = document.createElement("div");
-    inner.className = "bk-in";
-    inner.style.setProperty("--b", `${group.blur * BLUR}px`);
-    for (let k = 0; k < group.count; k += 1) {
-      let x = 0;
-      let y = 0;
-      for (let tries = 0; tries < 20; tries += 1) {
-        x = -0.08 * w + r() * w * 1.16;
-        y = -0.1 * h + r() * h * 1.2;
-        if (!keepMiddleFree || Math.abs(x / w - 0.5) >= 0.2 || Math.abs(y / h - 0.48) >= 0.22) break;
-      }
-      const radius = (group.r0 + r() * (group.r1 - group.r0)) * scale;
-      const strength = group.a0 + r() * (group.a1 - group.a0);
-      const white = dark || r() < 0.7;
-      const color = dark ? "232,232,230" : white ? "255,255,255" : "120,120,116";
-      const alpha = dark ? strength : white ? strength * 5.5 : strength * 0.8;
-      const disc = document.createElement("i");
-      disc.style.cssText =
-        `left:${(x + OVER - radius).toFixed(0)}px;top:${(y + OVER - radius).toFixed(0)}px;` +
-        `width:${(radius * 2).toFixed(0)}px;height:${(radius * 2).toFixed(0)}px;` +
-        `background:radial-gradient(closest-side,rgba(${color},${(alpha * 0.45).toFixed(3)}) 0%,` +
-        `rgba(${color},${(alpha * 0.6).toFixed(3)}) 74%,rgba(${color},${alpha.toFixed(3)}) 92%,rgba(${color},0) 100%)`;
-      inner.append(disc);
-    }
-    layer.append(inner);
-    root.append(layer);
-    return { depth: group.depth, el: layer };
-  });
-  return { root, layers };
-}
-
-// One ambient loop for the page, independent of the pointer.
-// It runs only while a full-quality background is visible.
-const mounts = new Set<Mount>();
-const view = { px: 0, py: 0 };
-let frame = 0;
-let listening = false;
-
-const clamp = (value: number, limit: number) => Math.max(-limit, Math.min(limit, value));
-
-function tick(now: number) {
-  frame = 0;
-  const active = [...mounts].filter((mount) => mount.visible);
-  if (!active.length || document.hidden) return;
-  frame = requestAnimationFrame(tick);
-
-  const t = now / 1000;
-  view.px += (Math.sin(t * 0.22) * 0.7 - view.px) * 0.07;
-  view.py += (Math.cos(t * 0.17) * 0.5 - view.py) * 0.07;
-  const small = window.innerWidth < 760;
-  const ax = (small ? 26 : 64) * PARALLAX;
-  const ay = (small ? 18 : 40) * PARALLAX;
-
-  active.forEach((mount) => {
-    // The first screen turns to the light palette while we fly into the logo: it is built when first needed.
-    if (mount.mixRef) {
-      const mix = Math.min(1, Math.max(0, mount.mixRef.current));
-      if (mix > 0.001 && !mount.stacks.light) mount.build("light");
-      if (mix !== mount.lastMix) {
-        mount.lastMix = mix;
-        if (mount.stacks.dark) mount.stacks.dark.root.style.opacity = String(1 - mix);
-        if (mount.stacks.light) mount.stacks.light.root.style.opacity = String(mix);
-      }
-    }
-    Object.values(mount.stacks).forEach((stack) => {
-      stack.layers.forEach((layer) => {
-        const x = clamp(-view.px * layer.depth * ax, OVER - 4);
-        const y = clamp(-view.py * layer.depth * ay, OVER - 4);
-        layer.el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
-      });
-    });
-  });
-}
-
-function wake() {
-  if (!document.hidden && !frame && [...mounts].some((mount) => mount.visible)) frame = requestAnimationFrame(tick);
-}
-
-function register(mount: Mount) {
-  mounts.add(mount);
-  if (!listening) {
-    listening = true;
-    document.addEventListener("visibilitychange", wake);
-  }
-}
-
-function unregister(mount: Mount) {
-  mounts.delete(mount);
-  if (!mounts.size && listening) {
-    listening = false;
-    document.removeEventListener("visibilitychange", wake);
-    cancelAnimationFrame(frame);
-    frame = 0;
-  }
-}
 
 type SmokeProps = {
   className?: string;
   palette?: Palette;
-  /** The first screen: the middle is kept free of discs, and the big logo stands in the background wrapper. */
+  /** The first screen: keeps the big logo inside the background wrapper for the dive scene. */
   logo?: boolean;
-  /** From 0 to 1: how far the palette has turned light. The first screen changes it while flying into the facet. */
+  /** From 0 to 1: how far the palette has turned light during the dive into the facet. */
   mixRef?: { current: number };
-  /** Anything that has to stand exactly on the logo: the first screen flies into it. */
+  /** Anything that stands inside the background wrapper (the hero mark). */
   children?: ReactNode;
 };
 
+const VIDEO_SRC = withBase("/video/bg-loop.mp4");
+const POSTER_SRC = withBase("/video/bg-poster.webp");
+
 export function Smoke({ className = "", palette = "dark", logo = true, mixRef, children }: SmokeProps) {
   const slotRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
 
-  useEffect(() => observeMotionMode(() => {
+  const [fullMode, setFullMode] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  // Sync with the existing full/lite quality system without creating a second detector.
+  useEffect(() => {
+    return observeMotionMode(() => {
+      const isFull = !prefersLiteEffects();
+      setFullMode(isFull);
+      if (!isFull) {
+        setReady(false);
+        setFailed(false);
+      }
+    });
+  }, []);
+
+  // Auto-play only while the section is in the viewport and the tab is visible.
+  useEffect(() => {
     const slot = slotRef.current;
-    if (!slot) return;
-    // Phones use the static CSS background: no blurred layers, observers or animation loop.
-    if (prefersLiteEffects()) return;
-    let size = { w: 0, h: 0 };
+    const video = videoRef.current;
+    if (!fullMode || failed || !slot || !video) return;
 
-    const mount: Mount = {
-      slot,
-      visible: false,
-      stacks: {},
-      mixRef,
-      lastMix: -1,
-      build: (theme) => {
-        mount.stacks[theme]?.root.remove();
-        const stack = buildStack(theme, size.w, size.h, logo);
-        // The light palette of the first screen starts invisible and fades in with the flight.
-        if (theme === "light" && mixRef) stack.root.style.opacity = String(Math.min(1, Math.max(0, mixRef.current)));
-        slot.append(stack.root);
-        mount.stacks[theme] = stack;
-      },
-    };
+    let visible = false;
+    let disposed = false;
 
-    // Which palettes this background needs: the first screen both, the others one.
-    const fill = () => {
-      Object.values(mount.stacks).forEach((stack) => stack.root.remove());
-      mount.stacks = {};
-      mount.lastMix = -1;
-      if (palette === "light") mount.build("light");
-      else {
-        mount.build("dark");
-        if (mixRef && mixRef.current > 0.001) mount.build("light");
+    const syncPlay = () => {
+      if (disposed) return;
+      if (visible && !document.hidden) {
+        void video.play().catch(() => {});
+      } else {
+        video.pause();
       }
     };
 
-    // Built at the real size of the place. On a resize it is built again, but not for the small changes
-    // that a phone makes when its address bar slides away.
-    let timer = 0;
-    const sizes = new ResizeObserver(() => {
-      const w = slot.clientWidth;
-      const h = slot.clientHeight;
-      if (!w || !h) return;
-      const first = size.w === 0;
-      if (!first && Math.abs(w - size.w) < 2 && Math.abs(h - size.h) < Math.max(120, size.h * 0.15)) return;
-      size = { w, h };
-      window.clearTimeout(timer);
-      if (first) fill();
-      else timer = window.setTimeout(fill, 200);
-    });
-    sizes.observe(slot);
+    const observer =
+      typeof IntersectionObserver !== "undefined"
+        ? new IntersectionObserver(
+            (entries) => {
+              visible = entries.some((entry) => entry.isIntersecting);
+              syncPlay();
+            },
+            { threshold: 0 },
+          )
+        : null;
 
-    const seen = new IntersectionObserver(([entry]) => {
-      mount.visible = entry.isIntersecting;
-      wake();
-    });
-    seen.observe(slot);
-    register(mount);
+    if (observer) {
+      observer.observe(slot);
+    } else {
+      visible = true;
+      syncPlay();
+    }
+
+    const onLoadedData = () => {
+      if (!disposed) setReady(true);
+    };
+    const onError = () => {
+      if (!disposed) setFailed(true);
+    };
+
+    if (video.readyState >= 2) setReady(true);
+
+    document.addEventListener("visibilitychange", syncPlay);
+    video.addEventListener("loadeddata", onLoadedData);
+    video.addEventListener("error", onError);
 
     return () => {
-      window.clearTimeout(timer);
-      sizes.disconnect();
-      seen.disconnect();
-      unregister(mount);
-      Object.values(mount.stacks).forEach((stack) => stack.root.remove());
+      disposed = true;
+      observer?.disconnect();
+      document.removeEventListener("visibilitychange", syncPlay);
+      video.removeEventListener("loadeddata", onLoadedData);
+      video.removeEventListener("error", onError);
+      video.pause();
     };
-  }), [palette, logo, mixRef]);
+  }, [fullMode, failed]);
+
+  // Crossfade to the fog palette during the hero dive when mixRef is provided.
+  useEffect(() => {
+    const slot = slotRef.current;
+    if (!mixRef || !slot || !fullMode) {
+      slot?.style.removeProperty("--light-mix");
+      return;
+    }
+
+    let last = -1;
+    const updateMix = () => {
+      const next = Math.min(1, Math.max(0, mixRef.current));
+      if (Math.abs(next - last) > 0.002) {
+        last = next;
+        slot.style.setProperty("--light-mix", next.toFixed(3));
+      }
+    };
+    const stop = subscribeScroll(updateMix);
+    return () => {
+      stop();
+      slot.style.removeProperty("--light-mix");
+    };
+  }, [mixRef, fullMode]);
+
+  const showVideo = fullMode && !failed;
 
   return (
     <div className={`smoke is-${palette} ${className}`} aria-hidden="true">
-      <div ref={slotRef} className="smoke-light" />
+      <div ref={slotRef} className="smoke-light">
+        {showVideo ? (
+          <video
+            ref={videoRef}
+            className={`smoke-video${ready ? " is-ready" : ""}`}
+            src={VIDEO_SRC}
+            poster={POSTER_SRC}
+            autoPlay
+            loop
+            muted
+            playsInline
+            preload="metadata"
+            disablePictureInPicture
+            disableRemotePlayback
+            aria-hidden="true"
+          />
+        ) : null}
+        {mixRef ? <div className="smoke-fog-wash" /> : null}
+      </div>
       {logo ? (
         <div className="smoke-lean">
           <div className="smoke-logo">{children}</div>
