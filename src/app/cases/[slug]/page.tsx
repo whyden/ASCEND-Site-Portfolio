@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ArrowUpRight, Chevron } from "@/components/brand/Logo";
-import { CasePreview } from "@/components/cases/CasePreview";
+import { BrowserShot, CasePreview } from "@/components/cases/CasePreview";
 import { Reveal, RevealWords } from "@/components/fx/Reveal";
 import { TransitionLink } from "@/components/fx/TransitionLink";
-import { cases, getCase, getNextCase } from "@/data/cases";
+import { cases, getCase, getNextCase, siteHost } from "@/data/cases";
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -16,7 +16,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const item = getCase(slug);
   if (!item) return {};
-  return { title: item.title, description: item.short };
+  return {
+    title: item.title,
+    description: item.short,
+    alternates: { canonical: `/cases/${item.slug}` },
+  };
 }
 
 export default async function CasePage({ params }: Props) {
@@ -40,7 +44,10 @@ export default async function CasePage({ params }: Props) {
             Все кейсы
           </TransitionLink>
 
-          <p className="t-small soft case-niche">{item.niche}</p>
+          <div className="case-meta-line case-page-badges">
+            {item.badge ? <span className="case-badge">{item.badge}</span> : null}
+            <p className="t-small soft case-niche">{item.niche}</p>
+          </div>
           <RevealWords as="h1" className="t-section case-title" text={item.title} />
           <Reveal as="p" className="t-lead case-lead">
             {item.short}
@@ -50,6 +57,12 @@ export default async function CasePage({ params }: Props) {
             <Reveal>
               <h2 className="t-small soft">Задача</h2>
               <p className="case-text">{item.task}</p>
+              {item.role ? (
+                <>
+                  <h2 className="t-small soft cd-site-label">Моя роль</h2>
+                  <p className="case-text">{item.role}</p>
+                </>
+              ) : null}
             </Reveal>
             <Reveal delay={120}>
               <h2 className="t-small soft">Что сделали</h2>
@@ -58,9 +71,16 @@ export default async function CasePage({ params }: Props) {
                   <li key={entry}>{entry}</li>
                 ))}
               </ul>
+              {item.stack?.length ? (
+                <ul className="case-stack cd-stack" aria-label="Технологии">
+                  {item.stack.map((tech) => (
+                    <li key={tech}>{tech}</li>
+                  ))}
+                </ul>
+              ) : null}
             </Reveal>
             <Reveal delay={240}>
-              <h2 className="t-small soft">Срок</h2>
+              <h2 className="t-small soft">Формат / Срок</h2>
               <p className="case-text">{item.term}</p>
             </Reveal>
           </div>
@@ -70,10 +90,34 @@ export default async function CasePage({ params }: Props) {
               <span>Перейти на сайт</span>
               <ArrowUpRight className="btn-arrow" aria-hidden="true" />
             </a>
+            {item.repoUrl ? (
+              <a className="btn" href={item.repoUrl} target="_blank" rel="noreferrer">
+                <span>GitHub</span>
+                <ArrowUpRight className="btn-arrow" aria-hidden="true" />
+              </a>
+            ) : null}
             <TransitionLink href="/#contact" className="btn">
               <span>Контакты</span>
             </TransitionLink>
           </div>
+          {item.urlNote ? <p className="cd-note case-detail-note">{item.urlNote}</p> : null}
+
+          {item.shots?.more?.length ? (
+            <div className="cd-more">
+              <h2 className="t-small soft">Экраны проекта</h2>
+              <div className="cd-more-grid">
+                {item.shots.more.map((src, index) => (
+                  <BrowserShot
+                    key={src}
+                    src={src}
+                    host={siteHost(item.url)}
+                    alt={`${item.brand}: экран ${index + 2}`}
+                    sizes="(min-width: 1200px) 560px, (min-width: 700px) 46vw, 92vw"
+                  />
+                ))}
+              </div>
+            </div>
+          ) : null}
         </div>
       </article>
 

@@ -1,53 +1,66 @@
-import type { CSSProperties, ReactNode } from "react";
-import { Glass } from "@/components/fx/Glass";
-import { Smoke } from "@/components/fx/Smoke";
+"use client";
+
+import Image from "next/image";
+import { DynamicBackground } from "./DynamicBackground";
 import { services } from "@/data/content";
+import { getCase, siteHost } from "@/data/cases";
+import { Chassis } from "./Chassis";
+import { withBase } from "@/config/site";
+import { CasePreview } from "@/components/cases/CasePreview";
+import { Arrows, useReel } from "./Reel";
 import { DemoBot } from "./DemoBot";
 import { DemoCalc } from "./DemoCalc";
-import { DemoSpeed } from "./DemoSpeed";
-import { ServicesTitle } from "./ServicesTitle";
-import { StackCards } from "./StackCards";
 
-// Dark glass cards stacking on top of each other. Text on the left, a live scene on the right.
+function Site() {
+  const item = getCase("taranova-permanent");
+  if (!item) return null;
+  return (
+    <>
+      <div className="device-browser">
+        <div><i/><i/><i/><span>{siteHost(item.url)}</span></div>
+        <div className="device-shot"><CasePreview item={item} sizes="55vw" /></div>
+        <Chassis />
+      </div>
+      {item.shots?.phone && <div className="device-phone">
+        <Chassis keys />
+        <div className="phone-display">
+          <Image src={withBase(item.shots.phone)} fill alt="" sizes="(max-width: 899px) 25vw, 18vw" />
+        </div>
+      </div>}
+    </>
+  );
+}
 
-const scenes: Record<string, ReactNode> = {
-  sites: <DemoSpeed />,
-  calculators: <DemoCalc />,
-  bots: <DemoBot />,
-};
+const devices = [<Site key="site"/>,<DemoCalc key="calc"/>,<DemoBot key="bot"/>];
 
 export function Services() {
+  const {items} = services;
+  const {ref, active, go} = useReel(items.length);
   return (
-    <section id="services" className="services tone-fog">
-      <Smoke palette="light" logo={false} className="smoke-sticky" />
-      <div className="wrap">
-        <StackCards
-          className="cards"
-          title={<ServicesTitle />}
-        >
-          {services.items.map((item, index) => (
-            <Glass
-              as="article"
-              key={item.id}
-              className="gcard glass-card tone-dark"
-              style={{ "--i": index } as CSSProperties}
-            >
-              <div className="gc-text">
-                <div className="gc-top">
-                  <span className="t-small soft">{item.tag}</span>
-                  <h3 className="t-lead">{item.title}</h3>
-                  <p className="gc-lead">{item.text}</p>
-                </div>
-                <ul className="gets">
-                  {item.gets.map((get) => (
-                    <li key={get}>{get}</li>
-                  ))}
-                </ul>
+    <section id="services" className="reel solutions" ref={ref}>
+      <div className="reel-stage">
+        <DynamicBackground scene="solutions" />
+        <div className="journey-wrap solution-layout">
+          <h2 className="scene-kicker">{services.title}</h2>
+          <div className="device-space" aria-hidden="true">
+            <div className="orbit-lines"><i/><i/><i/></div>
+            {items.map((item,i) => (
+              <div key={item.id} data-slide={i} className={`device-layer ${i===active?"current":""}`}>
+                <div className={`device device-${item.id} tone-dark`}>{devices[i]}</div>
               </div>
-              <div className="scene">{scenes[item.id]}</div>
-            </Glass>
-          ))}
-        </StackCards>
+            ))}
+          </div>
+          <div className="solution-copy" aria-live="polite">
+            {items.map((item,i) => (
+              <article key={item.id} inert={active!==i} className={i===active?"current":""}>
+                <h3>{item.title}</h3>
+                <p>{item.text}</p>
+                <ul>{item.gets.map(text=><li key={text}>{text}</li>)}</ul>
+              </article>
+            ))}
+          </div>
+          <Arrows label="Наши решения" active={active} count={items.length} go={go}/>
+        </div>
       </div>
     </section>
   );

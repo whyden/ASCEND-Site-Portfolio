@@ -2,7 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { site } from "@/config/site";
 
-export const metadata: Metadata = { title: "О проекте ASCEND" };
+export const metadata: Metadata = {
+  title: "О проекте ASCEND",
+  alternates: { canonical: "/legal" },
+};
 
 export default function LegalPage() {
   return <article>

@@ -3,15 +3,29 @@ import type Lenis from "lenis";
 import { prefersReducedMotion } from "./motion";
 
 let instance: Lenis | null = null;
+let lastFrame = -1;
+let scrollClock = 0;
 let locks = 0;
 let previousOverflow = "";
 
 export const setLenis = (value: Lenis | null) => {
   instance = value;
+  lastFrame = -1;
+  scrollClock = 0;
   if (locks) instance?.stop();
 };
 
-// Dialogs must also lock the native document on phones, where Lenis is not installed.
+// The canvas loops can run before the page loop. Advance the shared position
+// once per timestamp, before any of them samples its section bounds.
+export function advanceScroll(now: number) {
+  if (!instance || now === lastFrame) return;
+  // Don't turn a stalled frame or a background-tab pause into a long jump.
+  scrollClock += lastFrame < 0 ? 1 : Math.min(now - lastFrame, 34);
+  lastFrame = now;
+  instance.raf(scrollClock);
+}
+
+// Keep native scrolling locked in dialogs even in lite mode.
 export const pauseScroll = () => {
   if (locks++ === 0) {
     previousOverflow = document.documentElement.style.overflow;
@@ -26,6 +40,12 @@ export const resumeScroll = () => {
 };
 export const refreshScroll = () => instance?.resize();
 
+export function seekScroll(top: number) {
+  if (locks || window.__ascendIntro === "play") return;
+  if (instance) instance.scrollTo(top, { immediate: true });
+  else window.scrollTo(0, top);
+}
+
 export function scrollToTop() {
   if (instance) instance.scrollTo(0, { immediate: true, force: true });
   else window.scrollTo(0, 0);
@@ -38,9 +58,11 @@ export function scrollToStart() {
 }
 
 // Smoothly brings an element to the top of the screen, "offset" pixels away from it.
-export function scrollToElement(element: HTMLElement, offset = 0) {
+export function scrollToElement(element: HTMLElement, offset = 0, duration?: number) {
   if (instance) {
-    instance.scrollTo(element, { offset, force: true, duration: 1 });
+    // The hero already eases the model's rotation over its scroll distance.
+    const easing = duration ? (t: number) => t : undefined;
+    instance.scrollTo(element, { offset, force: true, duration: duration ?? 1, easing });
   } else {
     const top = element.getBoundingClientRect().top + window.scrollY + offset;
     window.scrollTo({ top, behavior: prefersReducedMotion() ? "instant" : "smooth" });

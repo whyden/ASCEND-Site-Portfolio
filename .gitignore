@@ -46,5 +46,8 @@ next-env.d.ts
 # source screenshots from the user; the site uses the prepared copies in public/cases
 /img/
 
+# source video files; not used in the static build
+/video/
+
 # local tool settings
 /.claude/

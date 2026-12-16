@@ -5,6 +5,7 @@ import { useLayoutEffect } from "react";
 declare global {
   interface Window {
     __ascendIntro?: "play" | "done";
+    __ascendStartHero?: boolean;
   }
 }
 

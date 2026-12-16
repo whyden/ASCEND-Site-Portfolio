@@ -1,232 +1,336 @@
 "use client";
 
+import { DynamicBackground } from "./DynamicBackground";
 import { useEffect, useRef } from "react";
-import { Mark } from "@/components/brand/Logo";
-import { Glass } from "@/components/fx/Glass";
-import { RevealWords } from "@/components/fx/Reveal";
-import { Smoke } from "@/components/fx/Smoke";
+import { advanceScroll } from "@/lib/scroll";
+import { createDive } from "@/lib/markDive";
 import { workflow } from "@/data/content";
-import { clamp, prefersReducedMotion, range, smooth, subscribeScroll } from "@/lib/motion";
-import { PhoneScreen } from "./PhoneScreen";
+import { createBeamPainter } from "@/lib/markPlates";
+import { createMarkInteraction } from "@/lib/markInteraction";
+import { parseMark } from "@/lib/mark3d.mjs";
+import { clamp, observeMotionMode, prefersLiteEffects, range, smooth, subscribeScroll } from "@/lib/motion";
 
-// How we work, told by a site that comes together while you scroll:
-// first a sketch of blocks, then the real interface with its tools, then the launch.
-// A line grows down the rail on the left and lights up each step when it reaches it.
+const { sin, cos, PI } = Math;
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+const stops = workflow.steps.length;
+const stride = 126;
 
-const win = workflow.window;
+// Linear Y control points let scroll progress sample the same cubic as the SVG.
+function route(portrait: boolean) {
+  const count = portrait ? 4 : 1;
+  const delta = stride / count;
+  const bends = [
+    [50, 50, 79, 89],
+    [89, 99, 97, 97],
+    [97, 97, 99, 89],
+    [89, 79, 50, 50],
+  ];
+  const segment = (i: number) => (portrait ? bends[i % count] : i % 2 ? [72, 72, 28, 28] : [28, 28, 72, 72]);
+  let d = portrait ? "M 94 -60 V -20 C 94 -8 50 -17 50 0" : "M 87 -80 C 109 -5 28 -50 28 0";
+  for (let i = 0; i < (stops + Number(portrait)) * count; i++) {
+    const [, a, b, end] = segment(i);
+    d += ` C ${a} ${(i + 1 / 3) * delta} ${b} ${(i + 2 / 3) * delta} ${end} ${(i + 1) * delta}`;
+  }
+  if (!portrait) d += " c 0 45 -68 35 -83 88";
+  return {
+    d,
+    point(position: number) {
+      const i = Math.min(stops * count - 1, Math.floor(position * count));
+      const t = position * count - i,
+        s = 1 - t;
+      const [start, a, b, end] = segment(i);
+      const px = start * s ** 3 + 3 * a * s * s * t + 3 * b * s * t * t + end * t ** 3;
+      const py = portrait ? 38 : mix(62, 50, Math.min(1, position));
+      return { x: px, y: py, pan: portrait ? (50 - px) * 0.82 : 0, offset: py - position * stride };
+    },
+  };
+}
 
-// When each block of the sketch appears and when it turns into the real thing, as parts of the scroll.
-const BLOCK_TIMING = [
-  { sketch: [0.02, 0.1], real: [0.36, 0.46] },
-  { sketch: [0.12, 0.2], real: [0.42, 0.52] },
-  { sketch: [0.2, 0.28], real: [0.48, 0.58] },
-];
-const TOOL_AT = [0.46, 0.5, 0.54];
-
-const ease = (value: number, from: number, to: number) => smooth(range(value, from, to));
-
-export function Process() {
-  const sectionRef = useRef<HTMLElement>(null);
-
-  useEffect(() => {
-    const section = sectionRef.current;
-    if (!section) return;
-    const find = (selector: string) => section.querySelector<HTMLElement>(selector);
-    const findAll = (selector: string) => Array.from(section.querySelectorAll<HTMLElement>(selector));
-
-    const rail = find(".rail");
-    const stage = find(".pw");
-    const address = find(".pw-address");
-    const phone = find(".pw-phone");
-    const checks = find(".pw-checks");
-    const lead = find(".pw-lead");
-    if (!rail || !stage || !address || !phone || !checks || !lead) return;
-
-    const steps = findAll(".step");
-    const dots = findAll(".step-dot");
-    const blocks = findAll(".pw-block");
-    const tools = findAll(".pw-tools span");
-    const checkItems = findAll(".pw-checks li");
-
-    const reduced = prefersReducedMotion();
-    const pinned = window.matchMedia("(min-width: 1000px) and (min-height: 640px)");
-
-    // The rail runs from the first step to the last, the line grows along it.
-    let centers: number[] = [];
-    let travel = 1;
-    let lastP = -1;
-    let lastStep = -1;
-    const measure = () => {
-      centers = dots.map((dot, index) => steps[index].offsetTop + dot.offsetTop + dot.offsetHeight / 2);
-      travel = Math.max(1, section.offsetHeight - window.innerHeight);
-      rail.style.top = `${centers[0]}px`;
-      rail.style.height = `${centers[2] - centers[0]}px`;
-      lastP = -1;
-    };
-
-    const update = () => {
-      let p = 1;
-      if (!reduced && pinned.matches) p = clamp(-section.getBoundingClientRect().top / travel);
-      // Above and below the section, and on phones, the progress does not change: nothing to redraw.
-      if (p === lastP) return;
-      lastP = p;
-
-      const lineEnd =
-        p < 0.34
-          ? centers[0] + (centers[1] - centers[0]) * ease(p, 0.03, 0.34)
-          : centers[1] + (centers[2] - centers[1]) * ease(p, 0.36, 0.68);
-      rail.style.setProperty("--filled", `${(lineEnd - centers[0]).toFixed(1)}px`);
-
-      const current = p < 0.32 ? 0 : p < 0.66 ? 1 : 2;
-      if (current !== lastStep) {
-        lastStep = current;
-        steps.forEach((step, index) => step.classList.toggle("is-on", index <= current));
-        address.textContent = win.addresses[current];
-      }
-
-      blocks.forEach((block, index) => {
-        const timing = BLOCK_TIMING[index];
-        const sketch = block.querySelector<HTMLElement>(".pw-sketch");
-        const real = block.querySelector<HTMLElement>(".pw-real");
-        if (!sketch || !real) return;
-        const grow = ease(p, timing.sketch[0], timing.sketch[1]);
-        const turn = ease(p, timing.real[0], timing.real[1]);
-        sketch.style.opacity = (grow * (1 - turn)).toFixed(3);
-        sketch.style.transform = `scaleX(${(0.25 + 0.75 * grow).toFixed(3)})`;
-        real.style.opacity = turn.toFixed(3);
-        real.style.transform = `translateY(${((1 - turn) * 10).toFixed(1)}px)`;
-      });
-
-      // Launch: the window steps aside for the phone, the checks and the first request.
-      const launch = ease(p, 0.68, 0.82);
-      stage.style.transform = pinned.matches
-        ? `translateX(${(-launch * 5).toFixed(2)}%) scale(${(1 - launch * 0.14).toFixed(4)})`
-        : "";
-
-      tools.forEach((tool, index) => {
-        const shown = ease(p, TOOL_AT[index], TOOL_AT[index] + 0.08) * (1 - ease(p, 0.68, 0.74));
-        tool.style.opacity = shown.toFixed(3);
-        tool.style.transform = `translateX(${((1 - shown) * 34).toFixed(1)}px)`;
-      });
-
-      const phoneIn = ease(p, 0.72, 0.86);
-      phone.style.opacity = phoneIn.toFixed(3);
-      phone.style.transform = `translateY(${((1 - phoneIn) * 50).toFixed(1)}px)`;
-
-      const checksIn = ease(p, 0.78, 0.9);
-      checks.style.opacity = checksIn.toFixed(3);
-      checks.style.transform = `translateY(${((1 - checksIn) * 26).toFixed(1)}px)`;
-      checkItems.forEach((item, index) => {
-        item.style.opacity = ease(p, 0.8 + index * 0.03, 0.86 + index * 0.03).toFixed(3);
-      });
-
-      const leadIn = ease(p, 0.92, 0.98);
-      lead.style.opacity = leadIn.toFixed(3);
-      lead.style.transform = `translateY(${((1 - leadIn) * -18).toFixed(1)}px) scale(${(0.96 + 0.04 * leadIn).toFixed(3)})`;
-    };
-
-    const refresh = () => {
-      measure();
-      update();
-    };
-    measure();
-    const stop = subscribeScroll(update);
-    window.addEventListener("resize", refresh);
-    document.fonts?.ready.then(refresh).catch(() => {});
-    return () => {
-      stop();
-      window.removeEventListener("resize", refresh);
-    };
-  }, []);
-
+function renderer(
+  { vertices, parts }: ReturnType<typeof parseMark>,
+  ctx: CanvasRenderingContext2D,
+  control: ReturnType<typeof createMarkInteraction>,
+) {
+  const dive = createDive(ctx, vertices, parts);
+  const paintBeam = createBeamPainter(ctx, vertices, parts);
   return (
-    <section ref={sectionRef} id="process" className="process tone-fog sheet">
-      <Smoke palette="light" logo={false} className="smoke-sticky" />
-      <div className="process-stage">
-        <div className="wrap process-grid">
-          <div className="process-left">
-            <RevealWords className="t-section" text={workflow.title} />
-            <div className="rail-wrap">
-              <span className="rail" aria-hidden="true">
-                <i />
-              </span>
-              <ol>
-                {workflow.steps.map((step, index) => (
-                  <li key={step.title} className="step">
-                    <span className="step-dot">{index + 1}</span>
-                    <div>
-                      <h3 className="t-h3">{step.title}</h3>
-                      <p>{step.text}</p>
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            </div>
-          </div>
+    position: number,
+    time: number,
+    flight: number,
+    mark: HTMLElement,
+    ratio: number,
+    assembly: number,
+    entryTurn: number,
+  ) => {
+    const concept = Math.exp(-((position - 1) ** 2) * 3.4);
+    const integrate = range(position, 1.04, 1.98);
+    const launch = range(position, 2.04, 2.96);
+    const turn = Math.sin(PI * integrate);
+    const pointer = control.begin(!flight && assembly === 1 && entryTurn === 0, flight);
+    const pitch = 0.2 + 0.09 * cos(time * 0.7) + 0.39 * turn - 0.37 * launch + pointer.pitch;
+    // A full left turn during the move preserves both endpoint poses.
+    const yaw =
+      -2 * PI * entryTurn -
+      0.48 +
+      0.85 * concept +
+      2 * PI * integrate +
+      0.74 * launch +
+      0.11 * sin(time * 0.59) + pointer.yaw;
+    const roll = 0.19 * sin(position * PI) + 0.028 * sin(time * 0.76) * (1 - launch);
+    const split = 9 + 70 * concept + 54 * turn;
+    const shine = 120 * sin(time * 0.8) + 200 * sin(position * PI * 1.6) + 450 * launch;
+    if (flight > 0) {
+      const idle = 1 - smooth(range(flight, 0, 0.32));
+      const progress = range(flight, 0.02, 0.94);
+      const { width, height } = ctx.canvas;
+      ctx.globalAlpha = 1 - smooth(range(flight, 0.87, 0.94));
+      dive(
+        {
+          width,
+          height,
+          progress,
+          transparentExit: true,
+          graphite: true,
+          x: (mark.offsetLeft + mark.offsetWidth / 2) * ratio,
+          y: (mark.offsetTop + mark.offsetHeight / 2) * ratio,
+          unit: (mark.offsetWidth * ratio) / 1220,
+        },
+        yaw - 2 * PI,
+        pitch,
+        (-40 + 12 * sin(time * 0.82)) * idle,
+        shine,
+        [-1, 1].map((sign) => [sign * split * idle, -sign * (split * 0.52 + 7 * sin(time * 0.91)) * idle, 0]),
+      );
+      return;
+    }
+    const project = ([x, y, z]: number[]) => {
+      const side = x * cos(yaw) + z * sin(yaw);
+      const depth = z * cos(yaw) - x * sin(yaw);
+      const up = y * cos(pitch) - depth * sin(pitch);
+      const forward = y * sin(pitch) + depth * cos(pitch);
+      const perspective = 1 / (1 - (forward * (1 - launch)) / 2550);
+      return [
+        (side * cos(roll) - up * sin(roll)) * perspective,
+        (up * cos(roll) + side * sin(roll)) * perspective,
+        forward,
+      ];
+    };
+    const order = sin(yaw) > 0 ? [1, 0] : [0, 1];
+    const offsets = [-1, 1].map(sign => [
+      sign * split * cos(yaw),
+      sign * (split * 0.52 + 7 * sin(time * 0.91)) - launch * 40 + 12 * sin(time * 0.82),
+    ]);
+    control.fit(project, offsets);
+    for (const beam of order) {
+      ctx.save();
+      ctx.translate(offsets[beam][0], offsets[beam][1]);
+      control.track(beam, project);
+      paintBeam(beam, assembly, project, shine);
+      ctx.restore();
+    }
+  };
+}
 
-          <Glass className="process-right" aria-hidden="true">
-            <Glass className="pw glass-card tone-dark">
-              <div className="pw-bar">
-                <i />
-                <i />
-                <i />
-                <span className="pw-address">{win.addresses[2]}</span>
-              </div>
-              <div className="pw-body">
-                <div className="pw-block">
-                  <span className="pw-sketch">{win.sketch[0]}</span>
-                  <div className="pw-real pw-hero">
-                    <Mark />
-                    <b>{win.site.title}</b>
-                    <span>{win.site.text}</span>
-                    <em>{win.site.button}</em>
-                  </div>
-                </div>
-                <div className="pw-block">
-                  <span className="pw-sketch">{win.sketch[1]}</span>
-                  <div className="pw-real pw-calc">
-                    <span>
-                      <span>{win.site.calcLabel}</span>
-                      <strong>{win.site.calcValue}</strong>
-                    </span>
-                    <span className="tile-slider">
-                      <i />
-                      <i />
-                    </span>
-                  </div>
-                </div>
-                <div className="pw-block">
-                  <span className="pw-sketch">{win.sketch[2]}</span>
-                  <div className="pw-real pw-tiles">
-                    {win.site.tiles.map((tile) => (
-                      <span key={tile}>{tile}</span>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </Glass>
-
-            <div className="pw-tools">
-              {win.tools.map((tool) => (
-                <span key={tool} className="glass-card">
-                  {tool}
-                </span>
-              ))}
-            </div>
-            <div className="pw-phone glass-card">
-              <PhoneScreen />
-            </div>
-            <ul className="pw-checks glass-card">
-              {win.checks.map((check) => (
-                <li key={check}>{check}</li>
-              ))}
-            </ul>
-            <div className="pw-lead glass-card">
-              <small>{win.lead.meta}</small>
-              <b>{win.lead.title}</b>
-            </div>
-          </Glass>
+export function Process({ model }: { model: string }) {
+  const ref = useRef<HTMLElement>(null);
+  useEffect(
+    () =>
+      observeMotionMode(() => {
+        const section = ref.current;
+        const stage = section?.querySelector<HTMLElement>(".production-stage");
+        const canvas = stage?.querySelector("canvas");
+        const path = stage?.querySelector(".process-route path");
+        const ctx = canvas?.getContext("2d");
+        if (!section || !stage || !canvas || !path || !ctx) return;
+        const captions = stage.querySelectorAll<HTMLElement>(".route-caption");
+        const still = prefersLiteEffects();
+        const mark = canvas.parentElement!;
+        const mesh = parseMark(model);
+        const control = createMarkInteraction(ctx, mesh.vertices, mesh.parts);
+        const paint = renderer(mesh, ctx, control);
+        let previousTurn = 0,
+          previousFlight = 0,
+          previousAssembly = -1;
+        const sizeCanvas = () => {
+          const scale = Math.min(2, devicePixelRatio, 1920 / Math.max(1, canvas.clientWidth));
+          const width = Math.max(1, Math.round(canvas.clientWidth * scale));
+          const height = Math.max(1, Math.round(canvas.clientHeight * scale));
+          if (canvas.width === width && canvas.height === height) return false;
+          canvas.width = width;
+          canvas.height = height;
+          return true;
+        };
+        let frame = 0,
+          position = 0,
+          visible = false,
+          last = -1,
+          previous = -1,
+          lastW = -1,
+          lastH = -1;
+        let track = route(false);
+        const renderFrame = (now: number, force = false) => {
+          if (section.classList.contains("in-cases")) {
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            return;
+          }
+          const flight = Number(section.style.getPropertyValue("--flight"));
+          const entryTurn = Number(section.style.getPropertyValue("--entry-turn"));
+          const assembly = Number(section.style.getPropertyValue("--assembly") || 1);
+          if (
+            !force &&
+            entryTurn === previousTurn &&
+            position === previous &&
+            flight === previousFlight &&
+            previousAssembly === assembly &&
+            !control.active && now - last < 30
+          )
+            return;
+          previousTurn = entryTurn;
+          previousAssembly = assembly;
+          if (!!flight !== !!previousFlight) {
+            canvas.classList.toggle("flight-canvas", flight > 0);
+            sizeCanvas();
+          }
+          if (flight && (previousFlight === 0 || previous === -1)) {
+            canvas.style.setProperty("--canvas-x", -mark.offsetLeft + "px");
+            canvas.style.setProperty("--canvas-y", -mark.offsetTop + "px");
+          }
+          previousFlight = flight;
+          last = now;
+          previous = position;
+          const w = canvas.width,
+            h = canvas.height;
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.clearRect(0, 0, w, h);
+          if (flight >= 0.88) return;
+          ctx.save();
+          if (!flight) {
+            const scale = Math.min(w / 1220, h / 900);
+            ctx.translate(w / 2, h / 2);
+            ctx.scale(scale, scale);
+          }
+          paint(
+            position,
+            still ? 0 : now * 0.001,
+            flight,
+            mark,
+            flight ? w / canvas.clientWidth : 1,
+            assembly,
+            entryTurn,
+          );
+          ctx.restore();
+        };
+        const draw = (now: number) => {
+          if (!still) advanceScroll(now);
+          frame = 0;
+          if (!visible && !still) return;
+          if (!still) frame = requestAnimationFrame(draw);
+          renderFrame(now);
+        };
+        const sync = () => {
+          if (still) return;
+          const travel = Math.max(1, section.offsetHeight - stage.offsetHeight);
+          const p = clamp(-section.getBoundingClientRect().top / travel) * stops;
+          const part = Math.floor(p);
+          const next = part + smooth(range(p - part, 0.12, 0.88));
+          if (next === position && stage.style.getPropertyValue("--route-x")) return;
+          position = next;
+          const { x, y, pan, offset } = track.point(position);
+          stage.style.setProperty("--route-x", x + pan + "%");
+          stage.style.setProperty("--route-y", y + "%");
+          stage.style.setProperty("--pan", pan + "%");
+          stage.style.setProperty("--rise", offset + "%");
+          stage.style.setProperty("--start", String(1 - smooth(range(position, 0, 0.17))));
+          captions.forEach((caption, i) => {
+            const distance = i - position;
+            caption.style.opacity = String(1 - smooth(range(Math.abs(distance), 0.05, 0.34)));
+            caption.style.transform = `translateY(calc(-50% + ${clamp(distance, -1, 1) * 18}svh))`;
+          });
+        };
+        const measure = () => {
+          const resized = sizeCanvas();
+          const sw = stage.clientWidth;
+          const sh = stage.clientHeight;
+          if (sw !== lastW || sh !== lastH) {
+            lastW = sw;
+            lastH = sh;
+            track = route(sw <= sh);
+            path.setAttribute("d", track.d);
+            stage.style.removeProperty("--route-x");
+            sync();
+          }
+          if (resized || still) {
+            renderFrame(still ? 0 : performance.now(), true);
+          }
+        };
+        const observer = new IntersectionObserver(
+          ([entry]) => {
+            visible = entry.isIntersecting;
+            if (visible && !still) {
+              renderFrame(performance.now(), true);
+              if (!frame) frame = requestAnimationFrame(draw);
+            }
+          },
+          { rootMargin: "100px 0px" },
+        );
+        // The fixed stage is visible long before its scroll anchor on phones.
+        observer.observe(stage);
+        const resize = new ResizeObserver(measure);
+        resize.observe(stage);
+        measure();
+        const stop = subscribeScroll(sync);
+        const onProcessSync = () => renderFrame(still ? 0 : performance.now(), true);
+        section.addEventListener("ascend:process-sync", onProcessSync);
+        return () => {
+          control.dispose();
+          stop();
+          section.removeEventListener("ascend:process-sync", onProcessSync);
+          resize.disconnect();
+          observer.disconnect();
+          cancelAnimationFrame(frame);
+          canvas.classList.remove("flight-canvas");
+          canvas.style.removeProperty("--canvas-x");
+          canvas.style.removeProperty("--canvas-y");
+          for (const caption of captions) caption.removeAttribute("style");
+          for (const key of ["route-x", "route-y", "pan", "rise", "start"])
+            stage.style.removeProperty("--" + key);
+        };
+      }),
+    [model],
+  );
+  return (
+    <section ref={ref} id="process" className="production">
+      <div className="production-stage">
+        <DynamicBackground scene="process" />
+        <svg className="process-route" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="route-metal" x1="0" x2="1" y1="0" y2=".1">
+              <stop stopColor="#0b0b0b" />
+              <stop offset=".36" stopColor="#161616" />
+              <stop offset=".52" stopColor="#777" />
+              <stop offset=".68" stopColor="#1c1c1c" />
+              <stop offset="1" stopColor="#050505" />
+            </linearGradient>
+          </defs>
+          <path fill="none" stroke="url(#route-metal)" vectorEffect="non-scaling-stroke" />
+        </svg>
+        <h2 className="journey-title">{workflow.title}</h2>
+        <div className="process-mark" aria-hidden="true">
+          <canvas />
         </div>
+        <p className="production-intro route-caption">От первого прототипа до запуска сайта</p>
+        <ol className="production-steps">
+          {workflow.steps.map((step, i) => (
+            <li className="route-caption" key={step.title}>
+              <span>
+                0{i + 1} <i /> 0{stops}
+              </span>
+              <h3>{step.title}</h3>
+              <p>{step.text}</p>
+            </li>
+          ))}
+        </ol>
       </div>
     </section>
   );

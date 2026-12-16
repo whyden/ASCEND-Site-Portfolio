@@ -1,41 +1,26 @@
 "use client";
 
+import { DynamicBackground } from "./DynamicBackground";
 import { useEffect, useRef } from "react";
-import { Mark, Wordmark } from "@/components/brand/Logo";
-import { Smoke } from "@/components/fx/Smoke";
+import { Wordmark } from "@/components/brand/Logo";
+import { createLandscape } from "@/lib/landscape";
 import { TransitionLink } from "@/components/fx/TransitionLink";
 import { hero } from "@/data/content";
 import { clamp, observeMotionMode, prefersLiteEffects, range, smooth, subscribeScroll } from "@/lib/motion";
 
-// First screen, a long scene in three parts.
-// 1. The logo in the middle, ASCEND STUDIO under it and two buttons.
-// 2. Scrolling flies us into the long facet of the logo; the page turns to fog.
-// 3. The offer shows through the facets while we fly into them, stays a moment once we are inside,
-//    and the page moves on.
+import type { Flight } from "@/lib/markDive";
+import { Intro } from "@/components/fx/Intro";
+import { scrollToElement, seekScroll } from "@/lib/scroll";
 
-// The share of the scene spent on the flight into the logo; the rest belongs to the offer.
-const DIVE_END = 0.5;
+// The first scroll opens the split layout. Hold it before the existing dive.
+const OPEN = 0.2;
+const HOLD = 0.29;
+const DIVE_END = 0.76;
 
-// The two facets of the mark, in its own units: 1000 wide, 595 tall.
-const FACETS: [number, number][][] = [
-  [
-    [0, 595],
-    [517.4, 0],
-    [637.4, 138],
-    [240, 595],
-  ],
-  [
-    [565, 439.75],
-    [715, 267.25],
-    [1000, 595],
-    [700, 595],
-  ],
-];
-
-// The offer. While we fly in, it is cut out by the facets of the growing logo.
 function Statement() {
   return (
     <div className="hero-statement">
+      <DynamicBackground scene="statement" />
       <div className="wrap st-inner">
         <h1 className="st-title">{hero.title}</h1>
         <p className="st-sub">{hero.subtitle}</p>
@@ -44,86 +29,81 @@ function Statement() {
   );
 }
 
-export function HeroScene() {
+export function HeroScene({ model }: { model: string }) {
   const sceneRef = useRef<HTMLElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
-  const markRef = useRef<SVGSVGElement>(null);
-  const lightMix = useRef(0);
+  const landscapeRef = useRef<HTMLCanvasElement>(null);
+  const rotationRef = useRef<((progress: number, view?: Flight) => void) | null>(null);
 
   useEffect(() => observeMotionMode(() => {
     const scene = sceneRef.current;
     const stage = stageRef.current;
     const body = bodyRef.current;
-    const mark = markRef.current;
     const logo = stage?.querySelector<HTMLElement>(".smoke-logo");
-    const light = stage?.querySelector<HTMLElement>(".smoke-light");
-    const lean = stage?.querySelector<HTMLElement>(".smoke-lean");
+    const background = landscapeRef.current;
+    const services = document.getElementById("services");
+    const menu = document.querySelector<HTMLElement>('.corner-menu[aria-controls="navigation"]');
+    const rail = document.querySelector<HTMLElement>(".scroll-rail");
     const statement = stage?.querySelector<HTMLElement>(".hero-statement");
-    if (!scene || !stage || !body || !mark || !logo || !light || !statement) return;
+    const canvas = stage?.querySelector<HTMLCanvasElement>(".intro-mark");
+    const hint = stage?.querySelector<HTMLElement>(".scroll-hint");
+    if (!canvas || !hint) return;
+    if (!scene || !stage || !body || !logo || !background || !statement) return;
+    const landscape = createLandscape(background, prefersLiteEffects());
     const resetScene = () => {
-      logo.style.removeProperty("transform");
-      light.style.removeProperty("opacity");
+      services?.style.removeProperty("--arrival");
+      canvas.removeAttribute("style");
+      hint.removeAttribute("style");
+      stage.style.removeProperty("--open");
+      menu?.style.removeProperty("--open");
+      rail?.style.removeProperty("--open");
+      stage.classList.remove("at-start", "show-actions");
+      landscape.dispose();
+      background.style.removeProperty("opacity");
       for (const property of ["opacity", "transform", "visibility"]) body.style.removeProperty(property);
-      for (const property of ["opacity", "transform", "visibility", "clip-path", "--s"]) statement.style.removeProperty(property);
+      for (const property of ["opacity", "transform", "visibility", "--s", "--title-depth"]) statement.style.removeProperty(property);
       stage.style.removeProperty("--s");
       stage.classList.remove("is-through");
-      lightMix.current = 0;
     };
-    mark.style.opacity = "1";
+
     if (prefersLiteEffects()) {
-      // Normal-flow mobile hero avoids huge scaled SVGs and a per-scroll clipping mask.
+      rotationRef.current?.(1);
       stage.style.setProperty("--s", "1");
+      if (window.__ascendStartHero) {
+        window.__ascendStartHero = false;
+        window.scrollTo(0, 0);
+      }
       return resetScene;
     }
 
-    let base = { left: 0, top: 0, width: 1, height: 1 };
-    let leanAt = { x: 0, y: 0 };
-    let dx = 0;
-    let dy = 0;
-    let maxScale = 1;
+    let placeIntro: (open: number, dive: number) => void;
     let distance = 1;
     let lastP = -1;
     let lastS = -1;
 
-    // The logo leans after the light of the background, so its offset is read every time.
-    const leanOffset = () => {
-      if (!lean) return { x: 0, y: 0 };
-      const matrix = new DOMMatrixReadOnly(getComputedStyle(lean).transform);
-      return { x: matrix.m41, y: matrix.m42 };
-    };
-
     const measure = () => {
-      logo.style.transform = "none";
       const box = logo.getBoundingClientRect();
       const stageBox = stage.getBoundingClientRect();
-      base = { left: box.left - stageBox.left, top: box.top - stageBox.top, width: box.width, height: box.height };
-      leanAt = leanOffset();
-      const originX = base.left + base.width * 0.3487;
-      const originY = base.top + base.height * 0.558;
-      dx = stageBox.width / 2 - originX;
-      dy = stageBox.height / 2 - originY;
-      // The long facet is 181 units thick on a 1000 unit mark. Grow until it covers the screen corners.
-      const halfThickness = (90.5 * base.width) / 1000;
-      maxScale = (Math.hypot(stageBox.width, stageBox.height) / 2 / halfThickness) * 1.25;
+      const width = hint.offsetWidth;
+      const left = box.left - stageBox.left;
+      const top = box.top - stageBox.top;
+      // The anchor only measures the resting pose. Both canvases share the stage origin.
+      const cx = stageBox.width / 2;
+      const cy = stageBox.height / 2 - width * 0.045;
+      placeIntro = (open, dive) => {
+        rotationRef.current?.(open, {
+          width: stageBox.width,
+          height: stageBox.height,
+          x: cx + (left + box.width / 2 - cx) * open,
+          y: cy + (top + box.height / 2 - cy) * open,
+          unit: (width / 1.28 * (1 - open) + box.width * open) / 1000,
+          progress: dive,
+        });
+      };
       distance = Math.max(1, scene.offsetHeight - stageBox.height);
       lastP = -1;
       lastS = -1;
-    };
-
-    // The outline of both facets on screen, exactly where the growing logo is now.
-    const facetPath = (eased: number, scale: number, now: { x: number; y: number }) => {
-      const originX = base.left + base.width * 0.3487;
-      const originY = base.top + base.height * 0.558;
-      const point = ([u, v]: [number, number]) => {
-        const x = base.left + (u / 1000) * base.width;
-        const y = base.top + (v / 595) * base.height;
-        const sx = originX + (x - originX) * scale + dx * eased + now.x - leanAt.x;
-        const sy = originY + (y - originY) * scale + dy * eased + now.y - leanAt.y;
-        return `${sx.toFixed(1)} ${sy.toFixed(1)}`;
-      };
-      const shapes = FACETS.map((facet) => `M${facet.map(point).join("L")}Z`).join("");
-      return `path("${shapes}")`;
     };
 
     const update = () => {
@@ -131,44 +111,59 @@ export function HeroScene() {
       // Past the end of the scene nothing changes, so the rest of the page pays nothing for it.
       if (p === lastP && (p === 0 || p === 1)) return;
       lastP = p;
-      const d = range(p, 0, DIVE_END);
+      const open = smooth(range(p, 0, OPEN));
+      const d = range(p, HOLD, DIVE_END);
+      placeIntro(open, d);
+      stage.style.setProperty("--open", String(open));
+      menu?.style.setProperty("--open", String(open));
+      rail?.style.setProperty("--open", String(open));
+      stage.classList.toggle("at-start", open < 0.36);
+      stage.classList.toggle("show-actions", open > 0.55);
+      hint.style.visibility = open >= 0.4 ? "hidden" : "visible";
+      hint.style.opacity = String(1 - range(open, 0, 0.4));
       const s = range(p, DIVE_END, 1);
-      // Read before anything is written, so the browser does not have to recalculate styles twice.
-      const lean = d > 0.3 && d < 0.985 ? leanOffset() : null;
-      const eased = smooth(range(d, 0.02, 1));
-      const scale = Math.pow(maxScale, eased);
-      logo.style.transform = `translate(${(dx * eased).toFixed(1)}px, ${(dy * eased).toFixed(1)}px) scale(${scale.toFixed(3)})`;
+      landscape.update(open, d);
 
-      // Inside the facet the background turns to its light palette. At the very end of the scene
-      // it fades to plain fog, so the next section can bring its own background in without a seam.
-      lightMix.current = range(d, 0.7, 0.9);
-      light.style.opacity = (1 - range(p, 0.94, 0.995)).toFixed(3);
-
-      const leaving = range(d, 0, 0.2);
+      const leaving = smooth(range(d, 0, 0.24));
       body.style.opacity = (1 - leaving).toFixed(3);
       body.style.transform = `translateY(${(-leaving * 70).toFixed(1)}px)`;
       body.style.visibility = leaving >= 1 ? "hidden" : "visible";
 
-      const through = d >= 0.985;
+      const through = d >= 1;
       stage.classList.toggle("is-through", through);
 
       // The offer: appears inside the logo, stays, then leaves upwards before the next section.
       if (s !== lastS) {
         lastS = s;
         statement.style.setProperty("--s", s.toFixed(4));
+        services?.style.setProperty("--arrival", smooth(range(s, 0.53, 1)).toFixed(4));
       }
-      const appear = range(d, 0.3, 0.5);
-      const leave = range(s, 0.82, 1);
-      const shown = appear * (1 - leave);
+      // Resolve the title slightly after the camera clears the last rim.
+      const approach = smooth(range(p, HOLD + (DIVE_END - HOLD) * 0.62, DIVE_END + 0.012));
+      const appear = smooth(range(d, 0.64, 0.94));
+      statement.style.setProperty("--title-depth", `${-1950 * (1 - approach)}px`);
+      // Share the last part of the sticky scene with the incoming cards.
+      const leave = smooth(range(s, 0.50, 1));
+      const shown = appear * (1 - smooth(range(s, 0.69, 0.985)));
       statement.style.opacity = shown.toFixed(3);
       statement.style.visibility = shown > 0 ? "visible" : "hidden";
-      statement.style.transform = `translateY(${(-leave * 60).toFixed(1)}px)`;
-      statement.style.clipPath = lean && !through ? facetPath(eased, scale, lean) : "none";
+      statement.style.transform = `translateY(${-leave * 24}svh) scale(${1 - leave * 0.12})`;
     };
 
     measure();
-    const stop = subscribeScroll(update);
     let alive = true;
+    if (window.__ascendStartHero) {
+      window.__ascendStartHero = false;
+      const heroY = Math.round(distance * 0.24);
+      window.scrollTo(0, heroY);
+      seekScroll(heroY);
+      requestAnimationFrame(() => {
+        if (!alive) return;
+        seekScroll(heroY);
+        update();
+      });
+    }
+    const stop = subscribeScroll(update);
     const onResize = () => {
       if (!alive) return;
       measure();
@@ -183,14 +178,16 @@ export function HeroScene() {
       window.removeEventListener("resize", onResize);
       resetScene();
     };
-  }), []);
+  }), [model]);
 
   return (
     <section ref={sceneRef} className="hero-scene" aria-label="Главный экран">
       <div ref={stageRef} className="hero-stage tone-dark">
-        <Smoke mixRef={lightMix}>
-          <Mark ref={markRef} className="hero-dive" />
-        </Smoke>
+        <canvas className="hero-landscape" ref={landscapeRef} aria-hidden="true" />
+        <div className="smoke" aria-hidden="true">
+          <div className="smoke-logo" />
+          <Intro model={model} rotationRef={rotationRef} />
+        </div>
 
         <div ref={bodyRef} className="hero-body">
           <div className="wrap hero-lockup">
@@ -208,6 +205,18 @@ export function HeroScene() {
           </div>
         </div>
 
+        <div className="scroll-hint">
+          <button type="button" onClick={() => {
+            const scene = sceneRef.current;
+            const stage = stageRef.current;
+            if (scene && stage) scrollToElement(scene, (scene.offsetHeight - stage.offsetHeight) * OPEN, 1.75);
+          }}>
+            Листать
+            <svg width="16" height="22" viewBox="0 0 16 22" fill="none" stroke="currentColor" aria-hidden="true">
+              <path d="M8 1v19m-6-6 6 6 6-6" />
+            </svg>
+          </button>
+        </div>
         <Statement />
       </div>
     </section>

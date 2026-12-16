@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Mark } from "@/components/brand/Logo";
 import { Glass } from "@/components/fx/Glass";
+import { Chassis } from "./Chassis";
 import { observeMotionMode, prefersLiteEffects } from "@/lib/motion";
 
 // Scene for the card about bots: the bot types, answers and hands over a ready request.
@@ -81,6 +82,7 @@ export function DemoBot() {
   return (
     <>
       <Glass className="sc-chat glass-inner">
+        <Chassis keys />
         <div className="sc-chat-head">
           <i>
             <Mark aria-hidden="true" />
@@ -114,6 +116,7 @@ export function DemoBot() {
       </Glass>
 
       <Glass className="sc-always glass-inner">
+        <Chassis />
         <b>24/7</b>
         <small>без выходных</small>
       </Glass>

@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 import { site } from "@/config/site";
 
-export const metadata: Metadata = { title: "Как работает сайт" };
+export const metadata: Metadata = {
+  title: "Как работает сайт",
+  alternates: { canonical: "/privacy" },
+};
 
 export default function PrivacyPage() {
   return <main className="legal-page wrap tone-dark"><article>

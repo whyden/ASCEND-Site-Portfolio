@@ -30,25 +30,41 @@ export function observeMotionMode(setup: () => void | (() => void)) {
   };
 }
 
-// Calls the callback at most once per frame on scroll and resize, and once right away.
+// The native scroll event can arrive one paint after Lenis moved the page.
+// Update pinned layers immediately, with native events as a fallback.
+const subscribers = new Set<() => void>();
+export function flushScroll() {
+  for (const update of subscribers) update();
+}
+
 export function subscribeScroll(callback: () => void) {
   let frame: number | null = null;
   let disposed = false;
+  let lastY = window.scrollY;
+  const sync = () => {
+    const y = window.scrollY;
+    if (disposed || lastY === y) return;
+    lastY = y;
+    callback();
+  };
   const run = () => {
     frame = null;
-    if (!disposed) callback();
+    sync();
   };
   const onChange = () => {
-    if (disposed || frame !== null) return;
+    if (disposed || frame !== null || lastY === window.scrollY) return;
     frame = requestAnimationFrame(run);
   };
+  const resize = () => { lastY = NaN; onChange(); };
+  subscribers.add(sync);
   window.addEventListener("scroll", onChange, { passive: true });
-  window.addEventListener("resize", onChange);
+  window.addEventListener("resize", resize);
   callback();
   return () => {
     disposed = true;
+    subscribers.delete(sync);
     if (frame !== null) cancelAnimationFrame(frame);
     window.removeEventListener("scroll", onChange);
-    window.removeEventListener("resize", onChange);
+    window.removeEventListener("resize", resize);
   };
 }

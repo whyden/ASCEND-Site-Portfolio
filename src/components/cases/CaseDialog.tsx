@@ -136,6 +136,12 @@ export function CaseDialog({ item, from, onClose }: Props) {
               <div>
                 <h3 className="t-small soft">Задача</h3>
                 <p>{item.task}</p>
+                {item.role ? (
+                  <>
+                    <h3 className="t-small soft cd-site-label">Моя роль</h3>
+                    <p>{item.role}</p>
+                  </>
+                ) : null}
               </div>
               <div>
                 <h3 className="t-small soft">Что сделали</h3>
@@ -144,6 +150,13 @@ export function CaseDialog({ item, from, onClose }: Props) {
                     <li key={entry}>{entry}</li>
                   ))}
                 </ul>
+                {item.stack?.length ? (
+                  <ul className="case-stack cd-stack" aria-label="Технологии">
+                    {item.stack.map((tech) => (
+                      <li key={tech}>{tech}</li>
+                    ))}
+                  </ul>
+                ) : null}
               </div>
               <div>
                 <h3 className="t-small soft">Срок</h3>
@@ -152,6 +165,7 @@ export function CaseDialog({ item, from, onClose }: Props) {
                 <a className="cd-site" href={item.url} target="_blank" rel="noreferrer">
                   {host}
                 </a>
+                {item.urlNote ? <p className="cd-note">{item.urlNote}</p> : null}
               </div>
             </div>
 
@@ -160,6 +174,12 @@ export function CaseDialog({ item, from, onClose }: Props) {
                 <span>Перейти на сайт</span>
                 <ArrowUpRight className="btn-arrow" aria-hidden="true" />
               </a>
+              {item.repoUrl ? (
+                <a className="btn" href={item.repoUrl} target="_blank" rel="noreferrer">
+                  <span>GitHub</span>
+                  <ArrowUpRight className="btn-arrow" aria-hidden="true" />
+                </a>
+              ) : null}
               <TransitionLink href="/#contact" className="btn" onClick={() => dialogRef.current?.close()}>
                 <span>Контакты</span>
               </TransitionLink>

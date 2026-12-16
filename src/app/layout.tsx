@@ -4,8 +4,9 @@ import "lenis/dist/lenis.css";
 import { IntroGate } from "@/components/fx/IntroGate";
 import { PageCurtain } from "@/components/fx/PageCurtain";
 import { SmoothScroll } from "@/components/fx/SmoothScroll";
+import { ScrollRail } from "@/components/fx/ScrollRail";
 import { LegacyPrivacyCleanup } from "@/components/layout/LegacyPrivacyCleanup";
-import { Footer } from "@/components/layout/Footer";
+import { StandaloneFooter } from "@/components/layout/Footer";
 import { Header } from "@/components/layout/Header";
 import { basePath, site } from "@/config/site";
 import { EFFECTS_BOOTSTRAP } from "@/lib/effects";
@@ -44,6 +45,7 @@ export const metadata: Metadata = {
     template: `%s | ${site.name}`,
   },
   description: site.description,
+  alternates: { canonical: "/" },
   openGraph: {
     type: "website",
     locale: "ru_RU",
@@ -60,13 +62,39 @@ export const viewport: Viewport = {
 
 // Runs before first paint and decides whether the intro plays: only on the main page,
 // without persistent browser storage, respecting reduced motion. The timer is a safety net if scripts fail.
-const INTRO_SCRIPT = `(function(){var d=document.documentElement,s="done";try{if((location.pathname==="${basePath}/"||location.pathname==="${basePath}")&&!location.hash&&d.dataset.effects==="full")s="play"}catch(e){}window.__ascendIntro=s;d.setAttribute("data-intro",s);if(s==="play")setTimeout(function(){if(window.__ascendIntro==="play"){window.__ascendIntro="done";d.setAttribute("data-intro","done");window.dispatchEvent(new Event("ascend:intro-done"))}},7000)})()`;
+const INTRO_SCRIPT = `(function(){var d=document.documentElement,s="done";try{var p=location.pathname,isHome=p==="${basePath}/"||p==="${basePath}",nav=performance.getEntriesByType&&performance.getEntriesByType("navigation")[0],isReload=!!(nav&&nav.type==="reload"),toHero=isHome&&(isReload||location.hash==="#hero");if(toHero){window.__ascendStartHero=true;if("scrollRestoration"in history)history.scrollRestoration="manual";if(location.hash)history.replaceState(history.state,"","${basePath}/")}else if(isHome&&!location.hash&&d.dataset.effects==="full"){s="play"}}catch(e){}window.__ascendIntro=s;d.setAttribute("data-intro",s);if(s==="play")setTimeout(function(){if(window.__ascendIntro==="play"){window.__ascendIntro="done";d.setAttribute("data-intro","done");window.dispatchEvent(new Event("ascend:intro-done"))}},7000)})()`;
+
+const JSON_LD = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": `${site.url}/#organization`,
+      name: site.name,
+      alternateName: site.shortName,
+      url: site.url,
+      logo: `${site.url}/brand/ascend-avatar.svg`,
+      sameAs: [site.telegramUrl],
+      description: site.descriptor,
+    },
+    {
+      "@type": "WebSite",
+      "@id": `${site.url}/#website`,
+      url: site.url,
+      name: site.name,
+      description: site.description,
+      inLanguage: "ru-RU",
+      publisher: { "@id": `${site.url}/#organization` },
+    },
+  ],
+};
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html data-effects="lite" lang="ru" className={`${jost.variable} ${manrope.variable} ${playfair.variable}`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: EFFECTS_BOOTSTRAP + INTRO_SCRIPT }} />
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(JSON_LD) }} />
         <noscript>
           <style>{`.rv{opacity:1!important;transform:none!important}.w>span{transform:none!important}`}</style>
         </noscript>
@@ -75,9 +103,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <AdaptiveEffects />
         <IntroGate />
         <SmoothScroll />
+        <ScrollRail />
         <Header />
         {children}
-        <Footer />
+        <StandaloneFooter />
         <PageCurtain />
         <LegacyPrivacyCleanup />
       </body>

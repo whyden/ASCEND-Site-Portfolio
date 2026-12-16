@@ -9,7 +9,7 @@ import { CaseDialog } from "./CaseDialog";
 // Cards of cases, three at a time, with page buttons 1, 2, 3 below when there are more.
 // A click on a card opens its details right here, on the same page.
 
-const PER_PAGE = 3;
+const PER_PAGE = 4;
 
 type Opened = { item: CaseStudy; from: DOMRect };
 

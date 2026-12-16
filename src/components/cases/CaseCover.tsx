@@ -5,6 +5,22 @@ import { CasePreview } from "./CasePreview";
 // with its name, its colours and its own lettering. The screenshots wait in the window with the details.
 // A case without a cover of its own shows its screenshot or the plain cover instead.
 
+function Upk404() {
+  return (
+    <div className="cv cv-upk404" aria-hidden="true">
+      <svg className="cv-grid" viewBox="0 0 400 250" preserveAspectRatio="none">
+        <path d="M24 44H152V106H244V44H376M24 106H152V206M244 106V206H376M152 156H244" />
+        <rect x="38" y="58" width="44" height="34" rx="4" />
+        <rect x="260" y="58" width="52" height="34" rx="4" />
+        <rect x="260" y="124" width="96" height="64" rx="4" />
+      </svg>
+      <span className="cv-eyebrow">Цифровой помощник · Колледж ДГУ</span>
+      <p className="cv-name">404 УПК</p>
+      <span className="cv-pill">QR · ИИ · Схема здания</span>
+    </div>
+  );
+}
+
 function Tatuazh() {
   return (
     <div className="cv cv-tatuazh" aria-hidden="true">
@@ -44,6 +60,7 @@ function Taranova() {
 }
 
 const covers = {
+  upk404: Upk404,
   tatuazh: Tatuazh,
   almari: Almari,
   taranova: Taranova,

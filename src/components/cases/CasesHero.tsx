@@ -1,6 +1,6 @@
 import { Mark } from "@/components/brand/Logo";
 import { Reveal, RevealWords } from "@/components/fx/Reveal";
-import { Smoke } from "@/components/fx/Smoke";
+import { DynamicBackground } from "@/components/home/DynamicBackground";
 
 // Top of the cases page: the logo, the title under it, and right after this block the cases themselves.
 
@@ -9,7 +9,7 @@ const SUB = "Какие задачи приносит бизнес и что м�
 export function CasesHero() {
   return (
     <section className="cases-hero">
-      <Smoke logo={false} />
+      <DynamicBackground scene="contact" />
       <div className="wrap cases-hero-body">
         <Reveal className="cases-hero-mark">
           <Mark aria-hidden="true" />
