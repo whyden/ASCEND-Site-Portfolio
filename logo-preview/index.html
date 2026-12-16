@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ASCEND · 3D-просмотр</title>
+<link rel="icon" href="data:,">
+<style>
+* { box-sizing:border-box }
+body {
+  margin:0; height:100dvh; display:grid; grid-template-rows:auto 1fr auto;
+  background:radial-gradient(ellipse at 48% 42%,#292c30,#121417 61%,#0b0c0e);
+  color:#ebedef; font:14px "Segoe UI",sans-serif;
+}
+header,footer,.group { display:flex; align-items:center }
+header { padding:20px; gap:16px }
+img { width:107px }
+header span { border-left:1px solid #ffffff36; padding-left:16px; color:#b9bdc2 }
+button { color:inherit; font:inherit; cursor:pointer; border:0; background:none; border-radius:24px; min-height:40px; padding:0 12px }
+button:hover { background:#ffffff14 }
+button[aria-pressed=true] { background:#edefef; color:#131519 }
+button:focus-visible,canvas:focus-visible { outline:2px solid #b9dffd }
+#reset { margin-left:auto; border:1px solid #ffffff30; display:flex; align-items:center; gap:8px }
+#reset span { display:none }
+main { position:relative; min-height:0; overflow:hidden }
+main:before {
+  content:""; position:absolute; inset:0;
+  background:radial-gradient(#ffffff20 .7px, transparent 1px) center/21px 21px;
+  mask-image:radial-gradient(ellipse,black,transparent 77%);
+}
+canvas { position:absolute; width:100%; height:100%; touch-action:none; cursor:grab }
+canvas:active { cursor:grabbing }
+footer { flex-direction:column; gap:10px; padding:12px 0 max(22px,env(safe-area-inset-bottom)) }
+.group { padding:4px; background:#1b1d20; border:1px solid #ffffff20; border-radius:32px; box-shadow:0 6px 24px #0003 }
+#zoom button { font-size:22px; width:42px }
+output { width:60px; text-align:center; font-variant-numeric:tabular-nums }
+p { margin:6px 0 0; font-size:13px; color:#aeb2b8 }
+@media(min-width:650px), (max-height:520px) {
+  header { padding:26px 4vw }
+  img { width:136px }
+  #reset span { display:block }
+  footer { flex-flow:row wrap; justify-content:center; padding-bottom:30px }
+  p { width:100%; text-align:center }
+  .group button { padding:0 18px }
+  #zoom button { padding:0 }
+}
+@media(max-height:520px) {
+  header,footer { padding:5px 12px }
+  p { display:none }
+}
+</style>
+<header>
+  <img src="/wordmark.svg" alt="ASCEND">
+  <span>3D-просмотр</span>
+  <button id="reset" aria-label="Сбросить вид" title="Сбросить вид">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4v6h6M3.3 10a9 9 0 1 1 1.4 7"/></svg>
+    <span>Сбросить вид</span>
+  </button>
+</header>
+<main><canvas tabindex="0" aria-label="Знак ASCEND. Вращение стрелками, масштаб клавишами плюс и минус"></canvas></main>
+<footer>
+  <div class="group" id="views">
+    <button data-view="volume">Объём</button>
+    <button data-view="front">Спереди</button>
+    <button data-view="side">Сбоку</button>
+    <button data-view="back">Сзади</button>
+  </div>
+  <div class="group" id="zoom">
+    <button id="minus" aria-label="Отдалить">−</button>
+    <output>100%</output>
+    <button id="plus" aria-label="Приблизить">+</button>
+  </div>
+  <p>Тяни для вращения · Колесо или щипок для масштаба</p>
+</footer>
+<script type="module">
+const canvas = document.querySelector("canvas");
+const ctx = canvas.getContext("2d");
+import { parseMark, paintFace } from "/mark3d.mjs";
+let vertices, parts;
+async function loadModel() {
+  const response = await fetch("/ascend.obj");
+  if (!response.ok) throw Error("OBJ");
+  ({ vertices, parts } = parseMark(await response.text()));
+}
+
+let basis, zoom = 1;
+function rotate(dx,dy) {
+  const c = Math.cos(dx), s = Math.sin(dx);
+  const t = Math.cos(dy), r = Math.sin(dy);
+  basis = basis.map(([x,y,z]) => {
+    const depth = z*c-x*s;
+    return [x*c+z*s,y*t-depth*r,y*r+depth*t];
+  });
+}
+function setView(name) {
+  basis = [[1,0,0],[0,1,0],[0,0,1]];
+  const angles = {volume:[-.46,.24],front:[0,0],side:[Math.PI/2,0],back:[Math.PI,0]};
+  rotate(...angles[name]);
+  markView(name);
+  draw();
+}
+function markView(name) {
+  for (const button of document.querySelectorAll("[data-view]")) {
+    button.setAttribute("aria-pressed",button.dataset.view === name);
+  }
+}
+
+function draw() {
+  const {width,height} = canvas;
+  ctx.resetTransform();
+  ctx.clearRect(0,0,width,height);
+  const scale = Math.min(width/1240,height/925)*zoom;
+  ctx.translate(width/2,height/2);
+  ctx.scale(scale,scale);
+  const projected = vertices.map(([x,y,z]) =>
+    basis[0].map((a,i) => x*a + y*basis[1][i] + z*basis[2][i]));
+  // The diagonal gap separates the solids along (1.15, -1, 0).
+  const rightNear = 1.15*basis[0][2] - basis[1][2] > 0;
+  for (const part of rightNear ? parts : [...parts].reverse()) {
+    for (const [index, face] of part.entries()) paintFace(ctx, face.map(i => projected[i]), index);
+  }
+}
+function magnify(factor) {
+  zoom = Math.min(5,Math.max(.25,zoom*factor));
+  document.querySelector("output").value = Math.round(zoom*100)+"%";
+  draw();
+}
+function turn(x,y) {
+  markView(null);
+  rotate(x,y);
+  draw();
+}
+const pointers = new Map();
+function distance() {
+  const [a,b] = pointers.values();
+  return Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);
+}
+canvas.onpointerdown = event => {
+  canvas.setPointerCapture(event.pointerId);
+  pointers.set(event.pointerId,event);
+};
+canvas.onlostpointercapture = event => pointers.delete(event.pointerId);
+canvas.onpointermove = event => {
+  const previous = pointers.get(event.pointerId);
+  if (!previous) return;
+  const before = pointers.size === 2 && distance();
+  pointers.set(event.pointerId,event);
+  if (before) magnify(distance()/before);
+  if (pointers.size === 1) turn((event.clientX-previous.clientX)*.009,(event.clientY-previous.clientY)*.009);
+};
+canvas.onwheel = event => {
+  event.preventDefault();
+  magnify(Math.exp(-event.deltaY*(event.deltaMode ? .04 : .0015)));
+};
+canvas.onkeydown = event => {
+  const steps = {ArrowLeft:[-.1,0],ArrowRight:[.1,0],ArrowUp:[0,-.1],ArrowDown:[0,.1]};
+  if (steps[event.key]) turn(...steps[event.key]);
+  if (event.key === "+" || event.key === "=") magnify(1.2);
+  if (event.key === "-") magnify(1/1.2);
+};
+document.querySelector("#plus").onclick = () => magnify(1.2);
+document.querySelector("#minus").onclick = () => magnify(1/1.2);
+document.querySelector("#reset").onclick = () => {
+  zoom = 1;
+  setView("volume");
+  magnify(1);
+};
+for (const button of document.querySelectorAll("[data-view]")) {
+  button.onclick = () => setView(button.dataset.view);
+}
+try {
+  await loadModel();
+  setView("volume");
+  new ResizeObserver(() => {
+    canvas.width = canvas.clientWidth*devicePixelRatio;
+    canvas.height = canvas.clientHeight*devicePixelRatio;
+    draw();
+  }).observe(canvas);
+} catch {
+  document.querySelector("p").textContent = "Не удалось открыть модель ascend.obj";
+}
+</script>
+</html>

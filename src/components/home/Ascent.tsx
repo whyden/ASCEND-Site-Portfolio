@@ -1,0 +1,212 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import { clamp, observeMotionMode, prefersLiteEffects, range, smooth, subscribeScroll } from "@/lib/motion";
+import { parseMark } from "@/lib/mark3d.mjs";
+import { createBeamPainter } from "@/lib/markPlates";
+import { createDive } from "@/lib/markDive";
+import { advanceScroll } from "@/lib/scroll";
+import { contactPose } from "./Silver";
+
+const ease = (t: number, a: number, b: number) => smooth(range(t, a, b));
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+
+export function Ascent({ model }: { model: string }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(
+    () =>
+      observeMotionMode(() => {
+        const canvas = ref.current;
+        const ctx = canvas?.getContext("2d");
+        const faq = canvas?.closest<HTMLElement>("#faq");
+        const root = faq?.parentElement;
+        const stage = faq?.querySelector<HTMLElement>(".studio-stage");
+        const cases = root?.querySelector<HTMLElement>("#cases");
+        const reel = cases?.querySelector<HTMLElement>(".reel-stage");
+        const end = root?.querySelector<HTMLElement>("#contact");
+        const destination = end?.querySelector<HTMLElement>(".destination");
+        const mark = end?.querySelector<HTMLElement>(".silver-mark");
+        if (
+          !canvas ||
+          !ctx ||
+          !faq ||
+          !root ||
+          !stage ||
+          !cases ||
+          !reel ||
+          !end ||
+          !destination ||
+          !mark ||
+          prefersLiteEffects()
+        )
+          return;
+        const { vertices, parts } = parseMark(model);
+        const paintBeam = createBeamPainter(ctx, vertices, parts);
+        const dive = createDive(ctx, vertices, parts);
+        let frame = 0,
+          active = false,
+          previous = -1,
+          last = 0;
+        const reset = () => {
+          if (!active) return;
+          active = false;
+          previous = -1;
+          cases.classList.remove("folding");
+          end.classList.remove("landing");
+          stage.inert = end.inert = false;
+          if (!reel.classList.contains("unfolding")) reel.inert = false;
+          for (const key of ["arrival", "read", "distance"]) faq.style.removeProperty("--" + key);
+          for (const key of ["screens", "hide-labels", "retreat"]) cases.style.removeProperty("--" + key);
+          for (const key of ["contact-height", "dusk", "mark", "words"]) end.style.removeProperty("--" + key);
+          canvas.width = canvas.height = 1;
+        };
+        const draw = (timestamp?: number) => {
+          if (timestamp !== undefined) advanceScroll(timestamp);
+          const now = timestamp ?? performance.now();
+          frame = 0;
+          const w = document.documentElement.clientWidth,
+            h = innerHeight;
+          const hold = h - cases.getBoundingClientRect().bottom;
+          const box = faq.getBoundingClientRect();
+          const landing = end.getBoundingClientRect().top;
+          const lift = h - box.bottom;
+          const entering = hold > 0 && box.top > 0;
+          const leaving = lift > 0 && landing > 0;
+          if (!cases.classList.contains("pinned") || (!entering && !leaving)) {
+            reset();
+            return;
+          }
+          active = true;
+          frame = requestAnimationFrame(draw);
+          const t = entering ? hold / (hold + box.top) : lift / (lift + landing);
+          const position = entering ? t : t + 1;
+          if (position === previous && now - last < 30) return;
+          previous = position;
+          last = now;
+          const time = now * 0.001;
+          const scale = Math.min(devicePixelRatio, 2, 2000 / w);
+          if (canvas.width !== Math.round(w * scale) || canvas.height !== Math.round(h * scale)) {
+            canvas.width = Math.round(w * scale);
+            canvas.height = Math.round(h * scale);
+          }
+          // Reserve the section before fixing it so the browser can't clamp scrollY.
+          if (leaving) end.style.setProperty("--contact-height", destination.offsetHeight + "px");
+          cases.classList.toggle("folding", entering);
+          end.classList.toggle("landing", leaving);
+          reel.inert = entering && t > 0.04;
+          end.inert = leaving && t < 0.9;
+          const stacked = w < 900 && (h >= w || h > 580);
+          const read = entering ? ease(t, 0.76, 1) : 1 - ease(t, 0, 0.27);
+          stage.inert = read < 0.75;
+          faq.style.setProperty("--read", String(read));
+          faq.style.setProperty("--arrival", (entering ? -box.top + h * 0.56 * (1 - read) : lift) + "px");
+          faq.style.setProperty("--distance", String(entering ? 0.88 + 0.12 * read : 0.34 + 0.66 * read));
+          if (entering) {
+            cases.style.setProperty("--hide-labels", String(1 - ease(t, 0, 0.12)));
+            cases.style.setProperty("--screens", String(1 - ease(t, 0.18, 0.425)));
+            cases.style.setProperty("--retreat", String(1 - 0.92 * ease(t, 0.01, 0.36)));
+          } else {
+            end.style.setProperty("--dusk", String(ease(t, 0.23, 0.44)));
+            end.style.setProperty("--mark", t >= 0.965 ? "1" : "0");
+            end.style.setProperty("--words", String(ease(t, stacked ? 0.9 : 0.83, 1)));
+          }
+
+          // Reverse the same camera path as the two entries. The last pose
+          // matches the contact canvas, including its independent idle movement.
+          ctx.setTransform(scale, 0, 0, scale, 0, 0);
+          ctx.clearRect(0, 0, w, h);
+          ctx.globalAlpha = 1;
+          const progress = 1 - range(t, 0, entering ? 0.53 : 0.61);
+          const unit = Math.min(w * 0.8, h * 0.95) / 1120;
+          const rect = mark.getBoundingClientRect();
+          const pose = contactPose(clamp((h - rect.top) / (h + rect.height)), time);
+          const yaw = entering ? 0.32 + 0.08 * Math.sin(time * 0.6) : pose.angle;
+          const pitch = entering ? -0.18 : pose.pitch;
+          const shine = entering ? 260 - 300 * t : pose.shine;
+          if (progress > 0) {
+            // The tunnel cuts its rear opening out of this opaque surface.
+            // Only pixels inside both projected rims can reveal the live gallery.
+            if (entering) {
+              ctx.fillStyle = "#f6f6f4";
+              ctx.fillRect(0, 0, w, h);
+            }
+            dive(
+              {
+                width: w,
+                height: h,
+                x: w / 2,
+                y: h / 2,
+                unit,
+                progress,
+                graphite: entering,
+                transparentExit: true,
+              },
+              yaw,
+              pitch,
+              0,
+              shine,
+              [
+                [0, 0, 0],
+                [0, 0, 0],
+              ],
+            );
+            return;
+          }
+
+          // Wait for the full silhouette before the hinges or the turn begin.
+          const assembly = entering ? 1 - range(t, 0.55, 0.945) : 1;
+          if (assembly === 0) return;
+          const rise = entering ? ease(t, 0.57, 0.91) : 0;
+          const settle = entering ? 0 : ease(t, 0.64, 0.965);
+          const place = !entering && stacked ? ease(t, 0.64, 0.89) : settle;
+          const angle = yaw + 2 * Math.PI * settle;
+          const bank = pitch + 0.23 * Math.sin(Math.PI * settle);
+          const spread = entering ? 8 * rise : pose.spread * settle;
+          const x = mix(w / 2, rect.left + rect.width / 2, settle);
+          const y = mix(h * (0.5 - 0.33 * rise), rect.top + rect.height * (0.5 + pose.bob), place);
+          const size = mix(unit * (1 - 0.28 * rise), Math.min(rect.width / 1120, rect.height / 825), place);
+          ctx.translate(x, y);
+          ctx.scale(size, size);
+          if (!entering) ctx.globalAlpha = 1 - ease(t, 0.965, 0.998);
+          const project = ([x, y, z]: number[]) => {
+            const depth = z * Math.cos(angle) - x * Math.sin(angle);
+            return [
+              x * Math.cos(angle) + z * Math.sin(angle),
+              y * Math.cos(bank) - depth * Math.sin(bank),
+              y * Math.sin(bank) + depth * Math.cos(bank),
+            ];
+          };
+          for (const beam of Math.sin(angle) > 0 ? [1, 0] : [0, 1]) {
+            ctx.save();
+            ctx.translate(beam ? spread : -spread, beam ? spread : -spread);
+            paintBeam(beam, assembly, project, shine, entering);
+            ctx.restore();
+          }
+        };
+        const request = () => {
+          if (!frame) frame = requestAnimationFrame(draw);
+        };
+        const resize = new ResizeObserver(() => {
+          root.classList.toggle("with-ascent", cases.classList.contains("pinned"));
+          stage.style.setProperty("--stick", Math.min(0, innerHeight - stage.offsetHeight) + "px");
+          request();
+        });
+        resize.observe(cases);
+        resize.observe(stage);
+        // Pin on the crossing frame, before the next section can show at either edge.
+        const stop = subscribeScroll(() => {
+          if (!frame) draw();
+        });
+        return () => {
+          stop();
+          resize.disconnect();
+          cancelAnimationFrame(frame);
+          root.classList.remove("with-ascent");
+          stage.style.removeProperty("--stick");
+          reset();
+        };
+      }),
+    [model],
+  );
+  return <canvas className="ascent" ref={ref} aria-hidden="true" />;
+}

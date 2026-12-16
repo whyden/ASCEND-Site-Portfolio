@@ -14,21 +14,61 @@ export type CaseShots = {
 export type CaseStudy = {
   slug: string;
   /** The cover on the card, in the style of the client's site. Without it the card shows the screenshot. */
-  cover?: "tatuazh" | "almari" | "taranova";
+  cover?: "upk404" | "tatuazh" | "almari" | "taranova";
+  featured?: boolean;
+  badge?: string;
   /** What we made, the name of the card. */
   title: string;
   /** Who it is for, shown on the cover when there are no screenshots yet. */
   brand: string;
   niche: string;
   short: string;
+  role?: string;
+  stack?: string[];
   task: string;
   done: string[];
   term: string;
   url: string;
+  urlNote?: string;
+  repoUrl?: string;
   shots?: CaseShots;
 };
 
 export const cases: CaseStudy[] = [
+  {
+    slug: "404-upk",
+    cover: "upk404",
+    featured: true,
+    badge: "Флагманский проект",
+    title: "Цифровой помощник колледжа ДГУ «404 УПК»",
+    brand: "404 УПК",
+    niche: "EdTech · Веб-платформа · Командная разработка",
+    short: "Самый масштабный проект в портфолио: заявки по QR-коду, ИИ-помощник GigaChat, панель сотрудников и интерактивная схема здания колледжа.",
+    role: "Постройка интерактивной схемы здания и карты помещений колледжа (команда из 5 человек, 3 разработчика)",
+    stack: ["JavaScript", "FastAPI", "PostgreSQL", "GigaChat", "SVG-схемы"],
+    task: "Создать для колледжа единый цифровой сервис вместо разрозненных чатов: студент сканирует QR-код в кабинете без приложения и регистрации, описывает проблему своими словами, а сотрудники видят полную картину по зданию и статусам заявок.",
+    done: [
+      "Интерактивная схема здания и планы этажей по реальной архитектуре колледжа с отображением состояния каждого помещения и картой в панели сотрудников",
+      "Подача заявок по QR-коду кабинета без регистрации, защита от дублей и отслеживание 5 этапов решения в реальном времени",
+      "ИИ-помощник на базе GigaChat с базой знаний колледжа, автоматическим черновиком заявки и резервным режимом без ИИ",
+      "Панель сотрудников: канбан-доска с drag-and-drop, аналитика, печать листов A4 с QR-кодами, роли и экспорт в Excel/CSV",
+      "Единый брендбук, 4 темы оформления, офлайн-черновики, проверка доступности axe-core и 200+ автотестов",
+    ],
+    term: "Командный проект (5 чел. / 3 разраб.)",
+    url: "https://404upk.duckdns.org",
+    urlNote: "Демо-сайт временно не работает — код и материалы доступны в GitHub",
+    repoUrl: "https://github.com/404-upk/404-upk",
+    shots: {
+      desktop: "/cases/404-upk/desktop.webp",
+      phone: "/cases/404-upk/phone.webp",
+      more: [
+        "/cases/404-upk/building.webp",
+        "/cases/404-upk/map.webp",
+        "/cases/404-upk/staff.webp",
+        "/cases/404-upk/themes.webp",
+      ],
+    },
+  },
   {
     slug: "tatuazh-kazan",
     cover: "tatuazh",

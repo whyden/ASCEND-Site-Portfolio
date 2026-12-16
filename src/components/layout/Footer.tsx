@@ -1,10 +1,18 @@
+"use client";
+
+import { usePathname } from "next/navigation";
 import { Wordmark } from "@/components/brand/Logo";
 import { Reveal } from "@/components/fx/Reveal";
 import { site, withBase } from "@/config/site";
 
-export function Footer() {
+// The home page includes the footer in the final scroll scene.
+export function StandaloneFooter() {
+  return usePathname() === "/" ? null : <Footer />;
+}
+
+export function Footer({ integrated = false }: { integrated?: boolean }) {
   return (
-    <footer className="footer tone-dark sheet">
+    <footer className={integrated ? "footer tone-dark" : "footer tone-dark sheet"}>
       <div className="wrap footer-top">
         <p className="footer-descriptor">{site.descriptor}</p>
         <div className="footer-contacts">

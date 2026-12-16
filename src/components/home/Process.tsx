@@ -1,378 +1,336 @@
 "use client";
 
-import Image from "next/image";
-import { useEffect, useRef, useState } from "react";
-import { RevealWords } from "@/components/fx/Reveal";
-import { withBase } from "@/config/site";
+import { DynamicBackground } from "./DynamicBackground";
+import { useEffect, useRef } from "react";
+import { advanceScroll } from "@/lib/scroll";
+import { createDive } from "@/lib/markDive";
 import { workflow } from "@/data/content";
-import {
-  clamp,
-  observeMotionMode,
-  prefersLiteEffects,
-  range,
-  smooth,
-  subscribeScroll,
-} from "@/lib/motion";
+import { createBeamPainter } from "@/lib/markPlates";
+import { createMarkInteraction } from "@/lib/markInteraction";
+import { parseMark } from "@/lib/mark3d.mjs";
+import { clamp, observeMotionMode, prefersLiteEffects, range, smooth, subscribeScroll } from "@/lib/motion";
 
-// How we work: three steps on the left synchronized with the scroll-driven 3D ASCEND video on the right.
-// Scrolling forward advances both the step rail (1 -> 2 -> 3) and the video timeline; scrolling back reverses both.
+const { sin, cos, PI } = Math;
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+const stops = workflow.steps.length;
+const stride = 126;
 
-const VIDEO_SRC = withBase("/video/ascend-scroll.mp4");
-const START_POSTER_SRC = withBase("/video/ascend-scroll-start.webp");
-const STATIC_IMAGE_SRC = withBase("/video/ascend-03-mobile.webp");
-const DESKTOP_PINNED_QUERY = "(min-width: 1000px) and (min-height: 640px)";
-const SEEK_THRESHOLD = 0.015;
-const SEEK_TIMEOUT_MS = 400;
+// Linear Y control points let scroll progress sample the same cubic as the SVG.
+function route(portrait: boolean) {
+  const count = portrait ? 4 : 1;
+  const delta = stride / count;
+  const bends = [
+    [50, 50, 79, 89],
+    [89, 99, 97, 97],
+    [97, 97, 99, 89],
+    [89, 79, 50, 50],
+  ];
+  const segment = (i: number) => (portrait ? bends[i % count] : i % 2 ? [72, 72, 28, 28] : [28, 28, 72, 72]);
+  let d = portrait ? "M 94 -60 V -20 C 94 -8 50 -17 50 0" : "M 87 -80 C 109 -5 28 -50 28 0";
+  for (let i = 0; i < (stops + Number(portrait)) * count; i++) {
+    const [, a, b, end] = segment(i);
+    d += ` C ${a} ${(i + 1 / 3) * delta} ${b} ${(i + 2 / 3) * delta} ${end} ${(i + 1) * delta}`;
+  }
+  if (!portrait) d += " c 0 45 -68 35 -83 88";
+  return {
+    d,
+    point(position: number) {
+      const i = Math.min(stops * count - 1, Math.floor(position * count));
+      const t = position * count - i,
+        s = 1 - t;
+      const [start, a, b, end] = segment(i);
+      const px = start * s ** 3 + 3 * a * s * s * t + 3 * b * s * t * t + end * t ** 3;
+      const py = portrait ? 38 : mix(62, 50, Math.min(1, position));
+      return { x: px, y: py, pan: portrait ? (50 - px) * 0.82 : 0, offset: py - position * stride };
+    },
+  };
+}
 
-const ease = (value: number, from: number, to: number) => smooth(range(value, from, to));
-
-export function Process() {
-  const sectionRef = useRef<HTMLElement>(null);
-  const videoRef = useRef<HTMLVideoElement>(null);
-
-  const [fullMode, setFullMode] = useState(false);
-  const [desktopPinned, setDesktopPinned] = useState(false);
-  const [shouldLoad, setShouldLoad] = useState(false);
-  const [ready, setReady] = useState(false);
-  const [failed, setFailed] = useState(false);
-
-  // Sync with the existing full/lite quality system and desktop layout query; mobile uses the static image.
-  useEffect(() => {
-    const pinnedQuery = window.matchMedia(DESKTOP_PINNED_QUERY);
-    const sync = () => {
-      const isFull = !prefersLiteEffects();
-      const isDesktop = pinnedQuery.matches;
-      setFullMode(isFull);
-      setDesktopPinned(isDesktop);
-      if (!isFull || !isDesktop) {
-        setShouldLoad(false);
-        setReady(false);
-        if (!isFull) setFailed(false);
-      }
-    };
-    const stopMotion = observeMotionMode(sync);
-    pinnedQuery.addEventListener("change", sync);
-    return () => {
-      pinnedQuery.removeEventListener("change", sync);
-      stopMotion();
-    };
-  }, []);
-
-  const videoAllowed = fullMode && desktopPinned && !failed;
-
-  // Defer video download until shortly before the section enters the viewport (desktop full mode only).
-  useEffect(() => {
-    const section = sectionRef.current;
-    if (!videoAllowed || !section || shouldLoad) return;
-
-    if (typeof IntersectionObserver === "undefined") {
-      const id = requestAnimationFrame(() => setShouldLoad(true));
-      return () => cancelAnimationFrame(id);
-    }
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setShouldLoad(true);
-          observer.disconnect();
-        }
-      },
-      { rootMargin: "80% 0px 80% 0px" },
-    );
-    observer.observe(section);
-    return () => observer.disconnect();
-  }, [videoAllowed, shouldLoad]);
-
-  // Scrub right-side video in sync with scroll progress only on desktop full mode while visible.
-  useEffect(() => {
-    const section = sectionRef.current;
-    const video = videoRef.current;
-    if (!videoAllowed || !shouldLoad || !section || !video) return;
-
-    let disposed = false;
-    let visible = false;
-    let duration = 0;
-    let travel = 1;
-    let targetTime = 0;
-    let seeking = false;
-    let rafId: number | null = null;
-    let seekTimer: number | null = null;
-
-    const clearSeekTimer = () => {
-      if (seekTimer !== null) {
-        window.clearTimeout(seekTimer);
-        seekTimer = null;
-      }
-    };
-
-    const measure = () => {
-      travel = Math.max(1, section.offsetHeight - window.innerHeight);
-    };
-
-    const computeTarget = () => {
-      if (duration <= 0) return;
-      const p = clamp(-section.getBoundingClientRect().top / travel, 0, 1);
-      targetTime = p * Math.max(0, duration - 0.001);
-    };
-
-    const scheduleStep = () => {
-      if (disposed || !visible || duration <= 0 || rafId !== null) return;
-      rafId = requestAnimationFrame(step);
-    };
-
-    const step = () => {
-      rafId = null;
-      if (disposed || !visible || duration <= 0 || seeking) return;
-
-      const current = video.currentTime;
-      const diff = targetTime - current;
-      if (Math.abs(diff) <= SEEK_THRESHOLD) return;
-
-      const next =
-        Math.abs(diff) < 0.08
-          ? targetTime
-          : clamp(current + diff * 0.45, 0, Math.max(0, duration - 0.001));
-
-      try {
-        seeking = true;
-        clearSeekTimer();
-        seekTimer = window.setTimeout(() => {
-          seekTimer = null;
-          if (disposed) return;
-          seeking = false;
-          if (visible && Math.abs(targetTime - video.currentTime) > SEEK_THRESHOLD) {
-            scheduleStep();
-          }
-        }, SEEK_TIMEOUT_MS);
-        video.currentTime = next;
-      } catch {
-        clearSeekTimer();
-        seeking = false;
-        setFailed(true);
-      }
-    };
-
-    const syncFromScroll = () => {
-      if (disposed || !visible) return;
-      computeTarget();
-      scheduleStep();
-    };
-
-    const onResize = () => {
-      if (disposed) return;
-      measure();
-      if (visible) syncFromScroll();
-    };
-
-    const onSeeked = () => {
-      clearSeekTimer();
-      seeking = false;
-      if (disposed) return;
-      setReady(true);
-      if (visible && Math.abs(targetTime - video.currentTime) > SEEK_THRESHOLD) {
-        scheduleStep();
-      }
-    };
-
-    const syncInitialFrame = () => {
-      if (disposed) return;
-      const rawDuration = video.duration;
-      if (!Number.isFinite(rawDuration) || rawDuration <= 0) {
-        setFailed(true);
-        return;
-      }
-      duration = rawDuration;
-      measure();
-      computeTarget();
-      if (Math.abs(targetTime - video.currentTime) > SEEK_THRESHOLD) {
-        try {
-          seeking = true;
-          clearSeekTimer();
-          seekTimer = window.setTimeout(() => {
-            seekTimer = null;
-            seeking = false;
-            if (!disposed) setReady(true);
-          }, SEEK_TIMEOUT_MS);
-          video.currentTime = targetTime;
-        } catch {
-          clearSeekTimer();
-          seeking = false;
-          setFailed(true);
-        }
-      }
-    };
-
-    const onLoadedData = () => {
-      if (disposed) return;
-      if (duration <= 0) syncInitialFrame();
-      if (!seeking) setReady(true);
-      if (visible) scheduleStep();
-    };
-
-    const onError = () => {
-      if (!disposed) setFailed(true);
-    };
-
-    const visibilityObserver =
-      typeof IntersectionObserver !== "undefined"
-        ? new IntersectionObserver(
-            (entries) => {
-              visible = entries.some((entry) => entry.isIntersecting);
-              if (visible) {
-                measure();
-                syncFromScroll();
-              } else if (rafId !== null) {
-                cancelAnimationFrame(rafId);
-                rafId = null;
-              }
-            },
-            { threshold: 0 },
-          )
-        : null;
-
-    if (visibilityObserver) {
-      visibilityObserver.observe(section);
-    } else {
-      visible = true;
-    }
-
-    measure();
-    if (video.readyState >= 1) syncInitialFrame();
-    if (video.readyState >= 2 && !seeking) setReady(true);
-
-    video.addEventListener("loadedmetadata", syncInitialFrame);
-    video.addEventListener("loadeddata", onLoadedData);
-    video.addEventListener("seeked", onSeeked);
-    video.addEventListener("error", onError);
-    window.addEventListener("scroll", syncFromScroll, { passive: true });
-    window.addEventListener("resize", onResize);
-
-    return () => {
-      disposed = true;
-      clearSeekTimer();
-      if (rafId !== null) cancelAnimationFrame(rafId);
-      visibilityObserver?.disconnect();
-      video.removeEventListener("loadedmetadata", syncInitialFrame);
-      video.removeEventListener("loadeddata", onLoadedData);
-      video.removeEventListener("seeked", onSeeked);
-      video.removeEventListener("error", onError);
-      window.removeEventListener("scroll", syncFromScroll);
-      window.removeEventListener("resize", onResize);
-    };
-  }, [videoAllowed, shouldLoad]);
-
-  // Synchronize the 3-step left rail with the same scroll progress.
-  useEffect(() => {
-    const section = sectionRef.current;
-    if (!section) return;
-    const rail = section.querySelector<HTMLElement>(".rail");
-    if (!rail) return;
-
-    const steps = Array.from(section.querySelectorAll<HTMLElement>(".step"));
-    const dots = Array.from(section.querySelectorAll<HTMLElement>(".step-dot"));
-    if (!steps.length || steps.length !== dots.length) return;
-
-    const pinned = window.matchMedia("(min-width: 1000px) and (min-height: 640px)");
-
-    let centers: number[] = [];
-    let travel = 1;
-    let lastP = -1;
-    let lastStep = -1;
-
-    const measure = () => {
-      centers = dots.map((dot, index) => steps[index].offsetTop + dot.offsetTop + dot.offsetHeight / 2);
-      travel = Math.max(1, section.offsetHeight - window.innerHeight);
-      rail.style.top = `${centers[0]}px`;
-      rail.style.height = `${Math.max(0, centers[centers.length - 1] - centers[0])}px`;
-      lastP = -1;
-    };
-
-    const update = () => {
-      let p = 1;
-      if (fullMode && pinned.matches) p = clamp(-section.getBoundingClientRect().top / travel);
-      if (p === lastP) return;
-      lastP = p;
-
-      const lineEnd =
-        p < 0.36
-          ? centers[0] + (centers[1] - centers[0]) * ease(p, 0.03, 0.36)
-          : centers[1] + (centers[2] - centers[1]) * ease(p, 0.38, 0.72);
-      rail.style.setProperty("--filled", `${Math.max(0, lineEnd - centers[0]).toFixed(1)}px`);
-
-      const current = p < 0.33 ? 0 : p < 0.66 ? 1 : 2;
-      if (current !== lastStep) {
-        lastStep = current;
-        steps.forEach((step, index) => step.classList.toggle("is-on", index <= current));
-      }
-    };
-
-    const refresh = () => {
-      measure();
-      update();
-    };
-    measure();
-    const stop = subscribeScroll(update);
-    window.addEventListener("resize", refresh);
-    document.fonts?.ready.then(refresh).catch(() => {});
-    return () => {
-      stop();
-      window.removeEventListener("resize", refresh);
-    };
-  }, [fullMode]);
-
-  const showVideo = videoAllowed && shouldLoad;
-  const posterSrc = videoAllowed ? START_POSTER_SRC : STATIC_IMAGE_SRC;
-
+function renderer(
+  { vertices, parts }: ReturnType<typeof parseMark>,
+  ctx: CanvasRenderingContext2D,
+  control: ReturnType<typeof createMarkInteraction>,
+) {
+  const dive = createDive(ctx, vertices, parts);
+  const paintBeam = createBeamPainter(ctx, vertices, parts);
   return (
-    <section ref={sectionRef} id="process" className="process tone-dark sheet">
-      <div className="process-stage">
-        <div className="wrap process-grid">
-          <div className="process-left">
-            <RevealWords className="t-section" text={workflow.title} />
-            <div className="rail-wrap">
-              <span className="rail" aria-hidden="true">
-                <i />
-              </span>
-              <ol>
-                {workflow.steps.map((step, index) => (
-                  <li key={step.title} className="step">
-                    <span className="step-dot">{index + 1}</span>
-                    <div>
-                      <h3 className="t-h3">{step.title}</h3>
-                      <p>{step.text}</p>
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            </div>
-          </div>
+    position: number,
+    time: number,
+    flight: number,
+    mark: HTMLElement,
+    ratio: number,
+    assembly: number,
+    entryTurn: number,
+  ) => {
+    const concept = Math.exp(-((position - 1) ** 2) * 3.4);
+    const integrate = range(position, 1.04, 1.98);
+    const launch = range(position, 2.04, 2.96);
+    const turn = Math.sin(PI * integrate);
+    const pointer = control.begin(!flight && assembly === 1 && entryTurn === 0, flight);
+    const pitch = 0.2 + 0.09 * cos(time * 0.7) + 0.39 * turn - 0.37 * launch + pointer.pitch;
+    // A full left turn during the move preserves both endpoint poses.
+    const yaw =
+      -2 * PI * entryTurn -
+      0.48 +
+      0.85 * concept +
+      2 * PI * integrate +
+      0.74 * launch +
+      0.11 * sin(time * 0.59) + pointer.yaw;
+    const roll = 0.19 * sin(position * PI) + 0.028 * sin(time * 0.76) * (1 - launch);
+    const split = 9 + 70 * concept + 54 * turn;
+    const shine = 120 * sin(time * 0.8) + 200 * sin(position * PI * 1.6) + 450 * launch;
+    if (flight > 0) {
+      const idle = 1 - smooth(range(flight, 0, 0.32));
+      const progress = range(flight, 0.02, 0.94);
+      const { width, height } = ctx.canvas;
+      ctx.globalAlpha = 1 - smooth(range(flight, 0.87, 0.94));
+      dive(
+        {
+          width,
+          height,
+          progress,
+          transparentExit: true,
+          graphite: true,
+          x: (mark.offsetLeft + mark.offsetWidth / 2) * ratio,
+          y: (mark.offsetTop + mark.offsetHeight / 2) * ratio,
+          unit: (mark.offsetWidth * ratio) / 1220,
+        },
+        yaw - 2 * PI,
+        pitch,
+        (-40 + 12 * sin(time * 0.82)) * idle,
+        shine,
+        [-1, 1].map((sign) => [sign * split * idle, -sign * (split * 0.52 + 7 * sin(time * 0.91)) * idle, 0]),
+      );
+      return;
+    }
+    const project = ([x, y, z]: number[]) => {
+      const side = x * cos(yaw) + z * sin(yaw);
+      const depth = z * cos(yaw) - x * sin(yaw);
+      const up = y * cos(pitch) - depth * sin(pitch);
+      const forward = y * sin(pitch) + depth * cos(pitch);
+      const perspective = 1 / (1 - (forward * (1 - launch)) / 2550);
+      return [
+        (side * cos(roll) - up * sin(roll)) * perspective,
+        (up * cos(roll) + side * sin(roll)) * perspective,
+        forward,
+      ];
+    };
+    const order = sin(yaw) > 0 ? [1, 0] : [0, 1];
+    const offsets = [-1, 1].map(sign => [
+      sign * split * cos(yaw),
+      sign * (split * 0.52 + 7 * sin(time * 0.91)) - launch * 40 + 12 * sin(time * 0.82),
+    ]);
+    control.fit(project, offsets);
+    for (const beam of order) {
+      ctx.save();
+      ctx.translate(offsets[beam][0], offsets[beam][1]);
+      control.track(beam, project);
+      paintBeam(beam, assembly, project, shine);
+      ctx.restore();
+    }
+  };
+}
 
-          <div className="process-right">
-            <div className="process-media">
-              <Image
-                className={`process-media-poster${showVideo && ready ? " is-hidden" : ""}`}
-                src={posterSrc}
-                alt="ASCEND STUDIO — процесс разработки"
-                fill
-                sizes="(max-width: 999px) 96vw, 56vw"
-              />
-              {showVideo ? (
-                <video
-                  ref={videoRef}
-                  className={`process-media-video${ready ? " is-ready" : ""}`}
-                  src={VIDEO_SRC}
-                  poster={START_POSTER_SRC}
-                  muted
-                  playsInline
-                  preload="auto"
-                  disablePictureInPicture
-                  disableRemotePlayback
-                  aria-hidden="true"
-                />
-              ) : null}
-            </div>
-          </div>
+export function Process({ model }: { model: string }) {
+  const ref = useRef<HTMLElement>(null);
+  useEffect(
+    () =>
+      observeMotionMode(() => {
+        const section = ref.current;
+        const stage = section?.querySelector<HTMLElement>(".production-stage");
+        const canvas = stage?.querySelector("canvas");
+        const path = stage?.querySelector(".process-route path");
+        const ctx = canvas?.getContext("2d");
+        if (!section || !stage || !canvas || !path || !ctx) return;
+        const captions = stage.querySelectorAll<HTMLElement>(".route-caption");
+        const still = prefersLiteEffects();
+        const mark = canvas.parentElement!;
+        const mesh = parseMark(model);
+        const control = createMarkInteraction(ctx, mesh.vertices, mesh.parts);
+        const paint = renderer(mesh, ctx, control);
+        let previousTurn = 0,
+          previousFlight = 0,
+          previousAssembly = -1;
+        const sizeCanvas = () => {
+          const scale = Math.min(2, devicePixelRatio, 1920 / Math.max(1, canvas.clientWidth));
+          const width = Math.max(1, Math.round(canvas.clientWidth * scale));
+          const height = Math.max(1, Math.round(canvas.clientHeight * scale));
+          if (canvas.width === width && canvas.height === height) return false;
+          canvas.width = width;
+          canvas.height = height;
+          return true;
+        };
+        let frame = 0,
+          position = 0,
+          visible = false,
+          last = -1,
+          previous = -1,
+          lastW = -1,
+          lastH = -1;
+        let track = route(false);
+        const renderFrame = (now: number, force = false) => {
+          if (section.classList.contains("in-cases")) {
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            return;
+          }
+          const flight = Number(section.style.getPropertyValue("--flight"));
+          const entryTurn = Number(section.style.getPropertyValue("--entry-turn"));
+          const assembly = Number(section.style.getPropertyValue("--assembly") || 1);
+          if (
+            !force &&
+            entryTurn === previousTurn &&
+            position === previous &&
+            flight === previousFlight &&
+            previousAssembly === assembly &&
+            !control.active && now - last < 30
+          )
+            return;
+          previousTurn = entryTurn;
+          previousAssembly = assembly;
+          if (!!flight !== !!previousFlight) {
+            canvas.classList.toggle("flight-canvas", flight > 0);
+            sizeCanvas();
+          }
+          if (flight && (previousFlight === 0 || previous === -1)) {
+            canvas.style.setProperty("--canvas-x", -mark.offsetLeft + "px");
+            canvas.style.setProperty("--canvas-y", -mark.offsetTop + "px");
+          }
+          previousFlight = flight;
+          last = now;
+          previous = position;
+          const w = canvas.width,
+            h = canvas.height;
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.clearRect(0, 0, w, h);
+          if (flight >= 0.88) return;
+          ctx.save();
+          if (!flight) {
+            const scale = Math.min(w / 1220, h / 900);
+            ctx.translate(w / 2, h / 2);
+            ctx.scale(scale, scale);
+          }
+          paint(
+            position,
+            still ? 0 : now * 0.001,
+            flight,
+            mark,
+            flight ? w / canvas.clientWidth : 1,
+            assembly,
+            entryTurn,
+          );
+          ctx.restore();
+        };
+        const draw = (now: number) => {
+          if (!still) advanceScroll(now);
+          frame = 0;
+          if (!visible && !still) return;
+          if (!still) frame = requestAnimationFrame(draw);
+          renderFrame(now);
+        };
+        const sync = () => {
+          if (still) return;
+          const travel = Math.max(1, section.offsetHeight - stage.offsetHeight);
+          const p = clamp(-section.getBoundingClientRect().top / travel) * stops;
+          const part = Math.floor(p);
+          const next = part + smooth(range(p - part, 0.12, 0.88));
+          if (next === position && stage.style.getPropertyValue("--route-x")) return;
+          position = next;
+          const { x, y, pan, offset } = track.point(position);
+          stage.style.setProperty("--route-x", x + pan + "%");
+          stage.style.setProperty("--route-y", y + "%");
+          stage.style.setProperty("--pan", pan + "%");
+          stage.style.setProperty("--rise", offset + "%");
+          stage.style.setProperty("--start", String(1 - smooth(range(position, 0, 0.17))));
+          captions.forEach((caption, i) => {
+            const distance = i - position;
+            caption.style.opacity = String(1 - smooth(range(Math.abs(distance), 0.05, 0.34)));
+            caption.style.transform = `translateY(calc(-50% + ${clamp(distance, -1, 1) * 18}svh))`;
+          });
+        };
+        const measure = () => {
+          const resized = sizeCanvas();
+          const sw = stage.clientWidth;
+          const sh = stage.clientHeight;
+          if (sw !== lastW || sh !== lastH) {
+            lastW = sw;
+            lastH = sh;
+            track = route(sw <= sh);
+            path.setAttribute("d", track.d);
+            stage.style.removeProperty("--route-x");
+            sync();
+          }
+          if (resized || still) {
+            renderFrame(still ? 0 : performance.now(), true);
+          }
+        };
+        const observer = new IntersectionObserver(
+          ([entry]) => {
+            visible = entry.isIntersecting;
+            if (visible && !still) {
+              renderFrame(performance.now(), true);
+              if (!frame) frame = requestAnimationFrame(draw);
+            }
+          },
+          { rootMargin: "100px 0px" },
+        );
+        // The fixed stage is visible long before its scroll anchor on phones.
+        observer.observe(stage);
+        const resize = new ResizeObserver(measure);
+        resize.observe(stage);
+        measure();
+        const stop = subscribeScroll(sync);
+        const onProcessSync = () => renderFrame(still ? 0 : performance.now(), true);
+        section.addEventListener("ascend:process-sync", onProcessSync);
+        return () => {
+          control.dispose();
+          stop();
+          section.removeEventListener("ascend:process-sync", onProcessSync);
+          resize.disconnect();
+          observer.disconnect();
+          cancelAnimationFrame(frame);
+          canvas.classList.remove("flight-canvas");
+          canvas.style.removeProperty("--canvas-x");
+          canvas.style.removeProperty("--canvas-y");
+          for (const caption of captions) caption.removeAttribute("style");
+          for (const key of ["route-x", "route-y", "pan", "rise", "start"])
+            stage.style.removeProperty("--" + key);
+        };
+      }),
+    [model],
+  );
+  return (
+    <section ref={ref} id="process" className="production">
+      <div className="production-stage">
+        <DynamicBackground scene="process" />
+        <svg className="process-route" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="route-metal" x1="0" x2="1" y1="0" y2=".1">
+              <stop stopColor="#0b0b0b" />
+              <stop offset=".36" stopColor="#161616" />
+              <stop offset=".52" stopColor="#777" />
+              <stop offset=".68" stopColor="#1c1c1c" />
+              <stop offset="1" stopColor="#050505" />
+            </linearGradient>
+          </defs>
+          <path fill="none" stroke="url(#route-metal)" vectorEffect="non-scaling-stroke" />
+        </svg>
+        <h2 className="journey-title">{workflow.title}</h2>
+        <div className="process-mark" aria-hidden="true">
+          <canvas />
         </div>
+        <p className="production-intro route-caption">От первого прототипа до запуска сайта</p>
+        <ol className="production-steps">
+          {workflow.steps.map((step, i) => (
+            <li className="route-caption" key={step.title}>
+              <span>
+                0{i + 1} <i /> 0{stops}
+              </span>
+              <h3>{step.title}</h3>
+              <p>{step.text}</p>
+            </li>
+          ))}
+        </ol>
       </div>
     </section>
   );

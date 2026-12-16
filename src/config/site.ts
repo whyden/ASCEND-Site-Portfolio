@@ -29,5 +29,5 @@ export const nav = [
   { label: "Почему мы", href: "/#why" },
   { label: "Процесс", href: "/#process" },
   { label: "Кейсы", href: "/cases" },
-  { label: "Вопросы", href: "/#faq" },
+  { label: "О студии", href: "/#faq" },
 ] as const;

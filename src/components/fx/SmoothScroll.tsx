@@ -2,30 +2,52 @@
 
 import type Lenis from "lenis";
 import { useEffect } from "react";
-import { observeMotionMode, prefersLiteEffects } from "@/lib/motion";
-import { setLenis } from "@/lib/scroll";
-import { FINE_POINTER_QUERY } from "@/lib/effects";
+import { flushScroll, observeMotionMode, prefersLiteEffects } from "@/lib/motion";
+import { advanceScroll, setLenis } from "@/lib/scroll";
 
-// Native touch scrolling is kept in both quality modes. Lenis only enhances fine-pointer wheels.
+const HERO_LERP = .072;
+
 export function SmoothScroll() {
   useEffect(() => observeMotionMode(() => {
-    if (prefersLiteEffects() || !window.matchMedia(FINE_POINTER_QUERY).matches) return;
+    if (prefersLiteEffects()) return;
     let disposed = false;
+    let frame = 0;
+    const tick = (now: number) => {
+      advanceScroll(now);
+      frame = requestAnimationFrame(tick);
+    };
     let instance: Lenis | null = null;
     const onIntroDone = () => instance?.start();
     window.addEventListener("ascend:intro-done", onIntroDone);
 
     void import("lenis").then(({ default: Lenis }) => {
       if (disposed) return;
-      instance = new Lenis({ autoRaf: true, lerp: 0.11, wheelMultiplier: 1 });
+      instance = new Lenis({
+        lerp: HERO_LERP,
+        syncTouch: true,
+        touchMultiplier: 1.05,
+        syncTouchLerp: .08,
+        touchInertiaExponent: 1.55,
+        prevent: node => node.tagName === "DIALOG",
+        virtualScroll(data) {
+          if ("touches" in data.event && data.event.touches.length > 1) return false;
+          if (data.event.type !== "wheel" || data.event.ctrlKey) return true;
+          const limit = window.innerHeight * .34;
+          data.deltaY = limit * Math.tanh(.95 * data.deltaY / limit);
+          return true;
+        },
+      });
       setLenis(instance);
+      instance.on("scroll", flushScroll);
+      frame = requestAnimationFrame(tick);
       if (window.__ascendIntro === "play") instance.stop();
     }).catch(() => {
-      // Native scrolling remains available if the optional desktop chunk fails.
+      // Keep native scrolling if the optional chunk fails.
     });
 
     return () => {
       disposed = true;
+      cancelAnimationFrame(frame);
       window.removeEventListener("ascend:intro-done", onIntroDone);
       setLenis(null);
       instance?.destroy();

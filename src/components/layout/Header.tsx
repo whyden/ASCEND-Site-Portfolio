@@ -1,100 +1,106 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
-import { ArrowUpRight, Mark, Wordmark } from "@/components/brand/Logo";
+import { useEffect, useRef, type MouseEvent } from "react";
+import { ArrowUpRight, Mark } from "@/components/brand/Logo";
 import { TransitionLink } from "@/components/fx/TransitionLink";
-import { nav, pagePath } from "@/config/site";
+import { basePath, nav, pagePath } from "@/config/site";
+import { pauseScroll, resumeScroll, scrollToId } from "@/lib/scroll";
+import { prefersReducedMotion } from "@/lib/motion";
 
-const CASES = "/cases";
+const links = [
+  { href: "/", label: "Вернуться в начало" },
+  ...nav,
+  { href: "/#contact", label: "Контакты" },
+];
+
+function revealSection(id: string) {
+  const section = document.getElementById(id);
+  if (!section || prefersReducedMotion()) return;
+  // Keep the sticky section and its scroll measurements in place.
+  const content = section.querySelector(".wrap, .studio-stage") ?? section;
+  content.animate([
+    { opacity: 0, translate: "0 26px" },
+    { opacity: 1, translate: "0 0" },
+  ], { delay: 220, duration: 780, easing: "cubic-bezier(.2,.8,.2,1)", fill: "backwards" });
+}
 
 export function Header() {
   const pathname = pagePath(usePathname());
-  const [open, setOpen] = useState(false);
+  const menu = useRef<HTMLDialogElement>(null);
+  const destination = useRef("");
 
-  // The menu is a small window: it closes on Escape and on a tap anywhere outside it.
+  function close() {
+    if (!menu.current?.open) return;
+    menu.current.close();
+    resumeScroll();
+  }
+
+  function navigate(event: MouseEvent<HTMLAnchorElement>, href: string) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    const [path, id] = href.split("#");
+    if (path !== "/") return close();
+    if (!id) {
+      event.preventDefault();
+      close();
+      if (pathname === "/") {
+        window.history.replaceState(null, "", `${basePath}/`);
+        window.location.reload();
+      } else {
+        // Full reload to land cleanly in the open Hero Section on the home page.
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+        window.location.assign(`${basePath}/#hero`);
+      }
+      return;
+    }
+    if (pathname !== "/") {
+      // Keep the panel over the route change until the home page mounts.
+      destination.current = id;
+      return;
+    }
+    event.preventDefault();
+    close();
+    window.history.replaceState(window.history.state, "", event.currentTarget.href);
+    scrollToId(id, true);
+    revealSection(id);
+  }
+
   useEffect(() => {
-    if (!open) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    const onDown = (event: PointerEvent) => {
-      const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest("#mobile-menu, .header-burger")) return;
-      setOpen(false);
-    };
-    document.addEventListener("keydown", onKey);
-    document.addEventListener("pointerdown", onDown);
+    const dialog = menu.current;
+    if (pathname === "/" && destination.current) revealSection(destination.current);
+    destination.current = "";
     return () => {
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("pointerdown", onDown);
+      if (dialog?.open) {
+        dialog.close();
+        resumeScroll();
+      }
     };
-  }, [open]);
-
-  const close = () => setOpen(false);
+  }, [pathname]);
 
   return (
     <>
-      {/* The header is always dark glass and always on screen.
-          The cases have their own page. The contact link leads to the portfolio contact block. */}
-      <header className="site-header" data-menu={open}>
-        <div className="header-bar">
-          <TransitionLink href="/" className="header-logo" aria-label="ASCEND, на главную" onClick={close}>
-            <Mark className="header-mark" data-header-mark="" />
-            <Wordmark className="header-word" />
-          </TransitionLink>
-
-          <nav className="header-nav" aria-label="Основное меню">
-            {nav
-              .filter((item) => item.href !== CASES)
-              .map((item) => (
-                <TransitionLink key={item.href} href={item.href} className="nav-link">
-                  {item.label}
-                </TransitionLink>
-              ))}
-            <TransitionLink
-              href={CASES}
-              className="btn header-cta header-cases"
-              aria-current={pathname === CASES ? "page" : undefined}
-            >
-              <span>Кейсы</span>
-              <ArrowUpRight className="header-arrow" aria-hidden="true" />
-            </TransitionLink>
-            <TransitionLink href="/#contact" className="btn header-cta">
-              <span>Контакты</span>
-            </TransitionLink>
-          </nav>
-
-          <button
-            type="button"
-            className="header-burger"
-            aria-expanded={open}
-            aria-controls="mobile-menu"
-            onClick={() => setOpen((value) => !value)}
-          >
-            {open ? "Закрыть" : "Меню"}
-          </button>
-        </div>
-      </header>
-
-      <div id="mobile-menu" className={`menu ${open ? "is-open" : ""}`} inert={!open}>
-        <nav aria-label="Мобильное меню" className="menu-nav">
-          {nav.map((item) => (
-            <TransitionLink
-              key={item.href}
-              href={item.href}
-              onClick={close}
-              aria-current={item.href === CASES && pathname === CASES ? "page" : undefined}
-            >
-              {item.label}
-              {item.href === CASES ? <ArrowUpRight className="menu-arrow" aria-hidden="true" /> : null}
+      <button className="corner-menu" type="button" aria-haspopup="dialog" aria-controls="navigation"
+        onClick={() => {
+          menu.current?.showModal();
+          pauseScroll();
+        }}>
+        <span>Меню</span>
+      </button>
+      <dialog id="navigation" ref={menu} className="site-menu" aria-label="Меню"
+        onCancel={event => { event.preventDefault(); close(); }}>
+        <button type="button" className="corner-menu" onClick={close}><span>Закрыть</span></button>
+        <Mark className="menu-relief" aria-hidden="true" />
+        <nav aria-label="Основная навигация">
+          {links.map(({ href, label }) => (
+            <TransitionLink key={href} href={href} onClick={event => navigate(event, href)}
+              aria-current={href === "/cases" && pathname === href ? "page" : undefined}>
+              {href === "/" && <Mark aria-hidden="true" />}
+              {label}
+              {href === "/cases" && <ArrowUpRight aria-hidden="true" />}
             </TransitionLink>
           ))}
         </nav>
-        <TransitionLink href="/#contact" className="btn btn-solid menu-cta" onClick={close}>
-          <span>Контакты</span>
-        </TransitionLink>
-      </div>
+      </dialog>
     </>
   );
 }

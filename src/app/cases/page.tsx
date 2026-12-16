@@ -6,6 +6,7 @@ import { cases } from "@/data/cases";
 export const metadata: Metadata = {
   title: "Кейсы",
   description: "Проекты студии ASCEND: задачи бизнеса и сайты, которые мы для них сделали.",
+  alternates: { canonical: "/cases" },
 };
 
 // The logo and the title on top, the cases right under them.
