@@ -152,7 +152,9 @@ export function Process({ model }: { model: string }) {
           previousFlight = 0,
           previousAssembly = -1;
         const sizeCanvas = () => {
-          const scale = Math.min(2, devicePixelRatio, 1920 / Math.max(1, canvas.clientWidth));
+          const isTouchOrNarrow = window.matchMedia("(pointer: coarse)").matches || canvas.clientWidth <= 740;
+          const maxScale = isTouchOrNarrow ? 1.25 : 1.5;
+          const scale = Math.min(maxScale, devicePixelRatio, 1440 / Math.max(1, canvas.clientWidth));
           const width = Math.max(1, Math.round(canvas.clientWidth * scale));
           const height = Math.max(1, Math.round(canvas.clientHeight * scale));
           if (canvas.width === width && canvas.height === height) return false;

@@ -147,11 +147,12 @@ function illuminateRim(ctx: CanvasRenderingContext2D, points: Point[], opacity: 
 export function animateMark(
   canvas: HTMLCanvasElement,
   model: string,
-  assembly: number,
-  playing: boolean,
+  assembly = 2350,
+  playing = true,
+  onComplete?: () => void,
 ) {
   const ctx = canvas.getContext("2d");
-  if (!ctx) return { cancel() {}, complete() {}, rotate() {} };
+  if (!ctx) return { cancel() {}, complete() {}, rotate() {}, setProgress() {} };
   const { vertices, parts } = parseMark(model);
   const control = createMarkInteraction(ctx, vertices, parts);
   const drawDive = createDive(ctx, vertices, parts);
@@ -173,22 +174,27 @@ export function animateMark(
   const reversed = [...solids].reverse();
   const beams = [beamMotion(17), beamMotion(22)];
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-  let start = performance.now() - (playing ? 0 : assembly * 1.2);
+  let displayProgress = playing ? 0 : 1;
+  let loadTarget = playing ? 0.08 : 1;
+  let completedAt: number | null = playing ? null : performance.now() - assembly * 0.2;
+  let completedNotified = !playing;
+  let lastTick = performance.now();
   let turn = playing ? 0 : 1;
   let frame = 0;
   let view: Flight | undefined;
 
-  const render = (elapsed: number) => {
-    const progress = elapsed / assembly;
+  const render = (now: number) => {
+    const afterComplete = completedAt === null ? 0 : Math.max(0, now - completedAt);
+    const progress = completedAt === null ? displayProgress : 1 + afterComplete / assembly;
     const growth = smooth(progress);
     const scale = 0.32 + 0.68 * growth;
-    const phase = Math.max(0, elapsed - assembly) * Math.PI / 3400;
+    const phase = afterComplete * Math.PI / 3400;
     const dive = view?.progress ?? 0;
     const idle = view ? smooth((progress - 1) / 0.32) * (1 - smooth(dive / 0.55)) : 0;
     const lift = -idle * 6 * Math.sin(phase);
     // Both pieces settle into the original silhouette before the opening appears.
     const drift = idle * (1 - smooth(dive / .26));
-    const offsets = beams.map(move => move(Math.max(0, elapsed - assembly), drift));
+    const offsets = beams.map(move => move(afterComplete, drift));
     const pointer = control.begin(!!view && progress >= 1 && !dive, dive);
     const yaw = -0.39 - 0.52 * (1 - growth) + 0.095 * idle * Math.sin(phase) + pointer.yaw;
     const pitch = 0.21 + 0.28 * (1 - growth) + 0.045 * idle * Math.cos(phase) + pointer.pitch;
@@ -245,16 +251,31 @@ export function animateMark(
         illuminateRim(ctx, rim.map(project), smooth(build / 0.06));
         ctx.restore();
       }
-      if (view && !reducedMotion.matches) sweepSilver(ctx, elapsed - assembly, turn);
+      if (view && !reducedMotion.matches) sweepSilver(ctx, afterComplete, turn);
     }
   };
 
-  const tick = (now?:number) => {
-    if (now !== undefined) advanceScroll(now);
+  const tick = (rafNow?: number) => {
+    if (rafNow !== undefined) advanceScroll(rafNow);
     frame = 0;
-    const elapsed = performance.now() - start;
-    render(elapsed);
-    if (view && view.progress < 0.55) frame = requestAnimationFrame(tick);
+    const now = performance.now();
+    const dt = Math.min(50, Math.max(1, now - lastTick));
+    lastTick = now;
+    if (completedAt === null) {
+      displayProgress += (loadTarget - displayProgress) * (1 - Math.exp(-dt * 0.0065));
+      if (loadTarget >= 1 && displayProgress >= 0.992) {
+        displayProgress = 1;
+        completedAt = now;
+      }
+    }
+    render(now);
+    if (completedAt !== null && !completedNotified) {
+      completedNotified = true;
+      onComplete?.();
+    }
+    if ((completedAt === null && playing) || (view && view.progress < 0.55)) {
+      frame = requestAnimationFrame(tick);
+    }
   };
 
   tick();
@@ -263,8 +284,16 @@ export function animateMark(
       control.dispose();
       cancelAnimationFrame(frame);
     },
+    setProgress(value: number) {
+      loadTarget = Math.max(loadTarget, Math.min(1, value));
+      if (!frame) tick();
+    },
     complete() {
-      start = Math.min(start, performance.now() - assembly);
+      loadTarget = 1;
+      displayProgress = 1;
+      completedAt = completedAt ?? performance.now();
+      completedNotified = true;
+      if (!frame) tick();
     },
     rotate(progress: number, nextView?: Flight) {
       turn = progress;

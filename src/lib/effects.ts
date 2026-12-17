@@ -60,20 +60,37 @@ function applyEffects(reason: EffectsReason) {
   html.dataset.effectsReason = reason;
   if (html.dataset.effects === mode) return;
 
-  // Preserve the visible content when shortening the hero, including an anchor further down the page.
-  let anchor = document.elementFromPoint(innerWidth / 2, Math.min(160, innerHeight / 3))
-    ?.closest<HTMLElement>("main section, main article, main > div");
-  if (anchor?.classList.contains("hero-scene")) {
-    const target = anchor.getBoundingClientRect().top < -innerHeight * 0.45 ? ".st-inner" : ".hero-word";
-    anchor = anchor.querySelector<HTMLElement>(target);
+  // Anchor to the active document section (avoiding fixed overlays) so toggling full/lite never jumps across sections.
+  const sections = Array.from(document.querySelectorAll<HTMLElement>(".hero-scene, main section[id]"));
+  let anchor: HTMLElement | null = null;
+  let anchorTop = 0;
+  for (const section of sections) {
+    const rect = section.getBoundingClientRect();
+    if (rect.top <= innerHeight * 0.55 && rect.bottom > 0) {
+      anchor = section;
+      anchorTop = rect.top;
+    }
   }
-  const top = anchor?.getBoundingClientRect().top;
+  if (!anchor && sections.length) {
+    anchor = sections[0];
+    anchorTop = anchor.getBoundingClientRect().top;
+  }
+
   html.dataset.effects = mode;
   window.dispatchEvent(new Event(EFFECTS_EVENT));
-  if (anchor?.isConnected && top !== undefined) {
-    const shift = anchor.getBoundingClientRect().top - top;
-    if (Math.abs(shift) > 1) window.scrollBy({ top: shift, behavior: "instant" });
-  }
+  const align = () => {
+    if (!anchor?.isConnected) return;
+    const nextTop = anchor.getBoundingClientRect().top + window.scrollY;
+    const targetTop =
+      mode === "lite" && anchorTop < 0
+        ? Math.max(0, nextTop - 24)
+        : Math.max(0, nextTop - anchorTop);
+    if (Math.abs(targetTop - window.scrollY) > 2) {
+      window.scrollTo({ top: targetTop, behavior: "instant" });
+    }
+  };
+  align();
+  requestAnimationFrame(align);
 }
 
 export function startAdaptiveEffects() {

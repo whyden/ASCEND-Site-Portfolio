@@ -84,7 +84,9 @@ export function Ascent({ model }: { model: string }) {
           previous = position;
           last = now;
           const time = now * 0.001;
-          const scale = Math.min(devicePixelRatio, 2, 2000 / w);
+          const isTouchOrNarrow = window.matchMedia("(pointer: coarse)").matches || w <= 740;
+          const maxScale = isTouchOrNarrow ? 1.25 : 1.5;
+          const scale = Math.min(devicePixelRatio, maxScale, 1440 / w);
           if (canvas.width !== Math.round(w * scale) || canvas.height !== Math.round(h * scale)) {
             canvas.width = Math.round(w * scale);
             canvas.height = Math.round(h * scale);
@@ -186,8 +188,11 @@ export function Ascent({ model }: { model: string }) {
         const request = () => {
           if (!frame) frame = requestAnimationFrame(draw);
         };
+        let keepAscent = false;
         const resize = new ResizeObserver(() => {
-          root.classList.toggle("with-ascent", cases.classList.contains("pinned"));
+          const pinned = cases.classList.contains("pinned");
+          if (pinned) keepAscent = true;
+          root.classList.toggle("with-ascent", !prefersLiteEffects() && (pinned || keepAscent));
           stage.style.setProperty("--stick", Math.min(0, innerHeight - stage.offsetHeight) + "px");
           request();
         });
