@@ -41,7 +41,7 @@ export function useReel(count: number, wrapSides = false) {
     };
     const measure = () => {
       last = -1;
-      const pin = !prefersLiteEffects() && stage.offsetHeight <= innerHeight + 1;
+      const pin = !prefersLiteEffects() && stage.offsetHeight <= Math.ceil(innerHeight) + 28;
       section.classList.toggle("pinned",pin);
       distance = pin ? slideTravel(section,stage) : 0;
       if (!pin) for (const slide of slides) {
@@ -53,12 +53,14 @@ export function useReel(count: number, wrapSides = false) {
     const resize = new ResizeObserver(measure);
     resize.observe(stage);
     window.addEventListener("resize",measure);
+    window.visualViewport?.addEventListener("resize",measure);
     measure();
     const stop = subscribeScroll(update);
     return () => {
       stop();
       resize.disconnect();
       window.removeEventListener("resize",measure);
+      window.visualViewport?.removeEventListener("resize",measure);
     };
   }), [count,wrapSides]);
   function go(index: number) {

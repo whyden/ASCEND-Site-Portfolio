@@ -5,7 +5,6 @@ import { advanceScroll } from "@/lib/scroll";
 import { clamp, observeMotionMode, prefersLiteEffects, range, smooth, subscribeScroll } from "@/lib/motion";
 
 const { sin, cos, PI } = Math;
-const COUNT = 96;
 const ease = (value: number, start: number, end: number) => smooth(range(value, start, end));
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const corners = [
@@ -48,7 +47,7 @@ function cameraDistance(flight: number) {
   return focal - (focal + 0.72) * ease(flight, 0.14, 0.95);
 }
 
-function plate(ctx: CanvasRenderingContext2D, points: Point[], power: number, edge: number) {
+function plate(ctx: CanvasRenderingContext2D, points: Point[], power: number, edge: number, compact = false) {
   const [start, end] = points;
   const metal = ctx.createLinearGradient(start.x, start.y, end.x, end.y);
   for (const [at, value] of stops) {
@@ -61,9 +60,11 @@ function plate(ctx: CanvasRenderingContext2D, points: Point[], power: number, ed
   ctx.fillStyle = metal;
   ctx.fill();
   ctx.lineJoin = "round";
-  ctx.lineWidth = 0.009;
-  ctx.strokeStyle = "#141414";
-  ctx.stroke();
+  if (!compact) {
+    ctx.lineWidth = 0.009;
+    ctx.strokeStyle = "#141414";
+    ctx.stroke();
+  }
   ctx.lineWidth = 0.0038;
   ctx.strokeStyle = `rgba(255,255,255,${edge})`;
   ctx.stroke();
@@ -76,22 +77,25 @@ function drawVanes(
   time: number,
   dive: number,
   focus: number,
+  compact = false,
 ) {
   const pieces = [];
+  const count = compact ? 56 : 80;
+  const widthBoost = compact ? 1.18 : 1.06;
   const sweep = sin(PI * focus);
   const tilt = (0.63 + 0.43 * sweep + 0.07 * cos(time * 0.42)) * (1 - ease(dive, 0, 0.5));
   const roll = -0.58 - 1.32 * (1 - focus) + 1.55 * ease(dive, 0, 0.94);
   const bank = 0.64 * ease(dive, 0.03, 0.5);
   const camera = cameraDistance(dive);
-  for (let i = 0; i < COUNT; i++) {
-    const row = (i % (COUNT / 2)) / (COUNT / 2);
+  for (let i = 0; i < count; i++) {
+    const row = (i % (count / 2)) / (count / 2);
     const turn = ease(progress, row * 0.56, 0.42 + row * 0.56);
     if (!turn) continue;
-    const a = (i * 2 * PI) / COUNT + time * 0.042 + 0.58 * (1 - turn);
+    const a = (i * 2 * PI) / count + time * 0.042 + 0.58 * (1 - turn);
     // A broad wave follows the turn without racing around the rim at mid-sweep.
     const crest = sweep * (0.5 + 0.5 * cos(a - 0.85 * PI * focus)) ** 3;
     const twist = 0.82 * crest + 1.5 * a + time * 0.13 + 1.5 * (1 - turn);
-    const size = (0.32 + 0.09 * sin(a * 2 + time * 0.29)) * turn;
+    const size = (0.32 + 0.09 * sin(a * 2 + time * 0.29)) * widthBoost * turn;
     const vertices: Vertex[] = [];
     let depth = 0;
     for (const [u, v] of corners) {
@@ -117,7 +121,7 @@ function drawVanes(
     pieces.push({ points, depth: depth * turn, power, edge: turn * (0.52 + 0.23 * depth + 0.25 * glint) });
   }
   pieces.sort((a, b) => a.depth - b.depth);
-  for (const piece of pieces) plate(ctx, piece.points, piece.power, piece.edge);
+  for (const piece of pieces) plate(ctx, piece.points, piece.power, piece.edge, compact);
 }
 
 function revealProcess(section: HTMLElement, media: HTMLElement, dive: number, scale: number) {
@@ -203,7 +207,9 @@ export function Sculpture() {
           canvas.style.opacity = String(mix(w < h ? 0.115 : 0.15, 1, ease(t, 0.075, 0.24)));
           const size = Math.min(w, h);
           const scale = size * (mix(0.58, 1 / 3.18, ease(t, 0, 0.205)) - 0.035 * sweep);
-          const ratio = Math.min(2, devicePixelRatio, 2100 / w);
+          const isTouchOrNarrow = window.matchMedia("(pointer: coarse)").matches || w <= 740;
+          const maxRatio = isTouchOrNarrow ? 1.25 : 1.5;
+          const ratio = Math.min(maxRatio, devicePixelRatio, 1440 / w);
           if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) {
             canvas.width = Math.round(w * ratio);
             canvas.height = Math.round(h * ratio);
@@ -218,7 +224,7 @@ export function Sculpture() {
           }
           ctx.translate(w / 2 + size * 0.075 * sweep, h / 2 - size * 0.04 * sweep);
           ctx.scale(scale, scale);
-          if (dive < 0.95) drawVanes(ctx, assembly, now * 0.001, dive, focus);
+          if (dive < 0.95) drawVanes(ctx, assembly, now * 0.001, dive, focus, isTouchOrNarrow);
           ctx.restore();
           if (dive > 0.18) revealProcess(process, media, dive, scale);
           else if (process.classList.contains("entering")) clearProcess();

@@ -82,10 +82,13 @@ function edge(reverse: boolean): Draw {
     ctx.lineTo(-2, h + 2);
     ctx.fillStyle = reverse ? light : dark;
     ctx.fill();
-    for (let i = -18; i <= 18; i++) {
-      curve(Math.sign(i) * (i / 18) ** 2 * 0.64);
-      ctx.lineWidth = i === 0 ? 1.8 : 0.68;
-      ctx.strokeStyle = `rgba(145,145,145,${0.72 * (1 - Math.abs(i / 19))})`;
+    const compact = w <= 740 || window.matchMedia("(pointer: coarse)").matches;
+    const steps = compact ? 10 : 18;
+    const alphaScale = compact ? 1.35 : 1;
+    for (let i = -steps; i <= steps; i++) {
+      curve(Math.sign(i) * (i / steps) ** 2 * 0.64);
+      ctx.lineWidth = i === 0 ? 1.8 : 0.72;
+      ctx.strokeStyle = `rgba(145,145,145,${Math.min(1, 0.72 * alphaScale * (1 - Math.abs(i / (steps + 1))))})`;
       ctx.stroke();
     }
     const x = w * (reverse ? 1 - p : p);
@@ -94,11 +97,15 @@ function edge(reverse: boolean): Draw {
     shine.addColorStop(0.5, "#fff");
     shine.addColorStop(1, "#fff0");
     curve(0);
+    ctx.save();
     ctx.strokeStyle = shine;
-    ctx.lineWidth = 2;
-    ctx.shadowColor = "#fff";
-    ctx.shadowBlur = 12;
+    ctx.globalAlpha = 0.25;
+    ctx.lineWidth = 6;
     ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
   };
 }
 
@@ -126,7 +133,9 @@ export function Silver({
           last = now;
           const { top, width, height } = canvas.getBoundingClientRect();
           if (!width || !height) return;
-          const dpr = Math.min(2, window.devicePixelRatio, 1900 / width);
+          const isTouchOrNarrow = window.matchMedia("(pointer: coarse)").matches || width <= 740;
+          const maxDpr = isTouchOrNarrow ? 1.25 : 1.5;
+          const dpr = Math.min(maxDpr, window.devicePixelRatio, 1440 / width);
           const w = Math.round(width * dpr),
             h = Math.round(height * dpr);
           if (canvas.width !== w || canvas.height !== h) {

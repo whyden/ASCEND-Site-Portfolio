@@ -20,14 +20,17 @@ export function CasesPreview() {
   useGalleryFlight(ref);
   const [opened,setOpened] = useState<{item: CaseStudy; from: DOMRect} | null>(null);
   const close = useCallback(()=>setOpened(null),[]);
-  const item = selection[active];
   return (
     <section id="cases" className="reel exhibition" ref={ref}>
       <div className="reel-stage">
         <DynamicBackground scene="gallery" />
         <div className="journey-wrap exhibition-head">
           <h2 className="journey-title">Портфолио и кейсы</h2>
-          <TransitionLink href="/cases" className="journey-link">Все кейсы <ArrowUpRight /></TransitionLink>
+          <TransitionLink href="/cases" className="exhibition-all-btn">
+            <span>Посмотреть все кейсы</span>
+            <span className="exhibition-all-count">{cases.length}</span>
+            <ArrowUpRight />
+          </TransitionLink>
         </div>
         <div className="exhibits">
           {selection.map((work,i) => (
@@ -47,18 +50,34 @@ export function CasesPreview() {
           ))}
         </div>
         <div className="journey-wrap exhibition-foot">
-          <div aria-live="polite" key={item.slug}>
-            <div className="exhibit-foot-title">
-              <h3>{item.brand}</h3>
-              {item.badge ? <span className="exhibit-foot-badge">{item.badge}</span> : null}
-            </div>
-            <div className="exhibit-foot-links">
-              <a href={item.url} className="journey-link" target="_blank" rel="noreferrer">Перейти на сайт <ArrowUpRight/></a>
-              {item.urlNote ? <span className="exhibit-url-note" title={item.urlNote}>(сайт временно не работает)</span> : null}
-              {item.repoUrl ? (
-                <a href={item.repoUrl} className="journey-link exhibit-repo-link" target="_blank" rel="noreferrer">GitHub <ArrowUpRight/></a>
-              ) : null}
-            </div>
+          <div className="exhibit-meta-stack" aria-live="polite">
+            {selection.map((work, i) => (
+              <div
+                key={work.slug}
+                className={`exhibit-meta${i === active ? " is-current" : ""}`}
+                inert={i !== active}
+              >
+                <div className="exhibit-foot-title">
+                  <h3>{work.brand}</h3>
+                  {work.badge ? <span className="exhibit-foot-badge">{work.badge}</span> : null}
+                </div>
+                <div className="exhibit-foot-links">
+                  <a href={work.url} className="journey-link" target="_blank" rel="noreferrer">
+                    Перейти на сайт <ArrowUpRight />
+                  </a>
+                  {work.urlNote ? (
+                    <span className="exhibit-url-note" title={work.urlNote}>
+                      (сайт временно не работает)
+                    </span>
+                  ) : null}
+                  {work.repoUrl ? (
+                    <a href={work.repoUrl} className="journey-link exhibit-repo-link" target="_blank" rel="noreferrer">
+                      GitHub <ArrowUpRight />
+                    </a>
+                  ) : null}
+                </div>
+              </div>
+            ))}
           </div>
           <Arrows label="Проекты" active={active} count={selection.length} go={go}/>
         </div>

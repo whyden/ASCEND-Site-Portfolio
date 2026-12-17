@@ -5,7 +5,7 @@ import { useEffect } from "react";
 import { flushScroll, observeMotionMode, prefersLiteEffects } from "@/lib/motion";
 import { advanceScroll, setLenis } from "@/lib/scroll";
 
-const HERO_LERP = .072;
+const HERO_LERP = .1;
 
 export function SmoothScroll() {
   useEffect(() => observeMotionMode(() => {
@@ -26,14 +26,15 @@ export function SmoothScroll() {
         lerp: HERO_LERP,
         syncTouch: true,
         touchMultiplier: 1.05,
-        syncTouchLerp: .08,
-        touchInertiaExponent: 1.55,
+        syncTouchLerp: .11,
+        touchInertiaExponent: 1.7,
         prevent: node => node.tagName === "DIALOG",
         virtualScroll(data) {
           if ("touches" in data.event && data.event.touches.length > 1) return false;
           if (data.event.type !== "wheel" || data.event.ctrlKey) return true;
-          const limit = window.innerHeight * .34;
-          data.deltaY = limit * Math.tanh(.95 * data.deltaY / limit);
+          const abs = Math.abs(data.deltaY);
+          const scale = 0.72 + 0.85 * Math.min(1, abs / 260);
+          data.deltaY *= scale;
           return true;
         },
       });
