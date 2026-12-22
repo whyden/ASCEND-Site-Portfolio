@@ -4,7 +4,7 @@ import { useEffect, useRef, type RefObject } from "react";
 import type { Flight } from "@/lib/markDive";
 import { animateMark } from "@/lib/animateMark";
 import { withBase } from "@/config/site";
-import { EFFECTS_EVENT } from "@/lib/effects";
+import { EFFECTS_EVENT, FINE_POINTER_QUERY } from "@/lib/effects";
 import { prefersLiteEffects } from "@/lib/motion";
 
 const ASSEMBLY = 2350;
@@ -120,10 +120,12 @@ export function Intro({ model, rotationRef }: IntroProps) {
       const fontsPromise = (document.fonts?.ready ?? Promise.resolve()).catch(() => {});
       void fontsPromise.then(() => addWeight(0.2));
 
-      const lenisPromise = import("lenis").catch(() => {});
+      const desktop = matchMedia(FINE_POINTER_QUERY).matches;
+      const lenisPromise = desktop ? import("lenis").catch(() => {}) : Promise.resolve();
       void lenisPromise.then(() => addWeight(0.15));
 
-      const domImgs = Array.from(document.querySelectorAll<HTMLImageElement>("main img"));
+      // Avoid decoding the whole portfolio while the phone is drawing the intro.
+      const domImgs = Array.from(document.querySelectorAll<HTMLImageElement>(desktop ? "main img" : "#services img"));
       const existingSrcs = new Set(domImgs.map((el) => el.currentSrc || el.getAttribute("src") || ""));
       const extraUrls = PRELOAD_SRCS.map((src) => withBase(src)).filter((url) => !existingSrcs.has(url));
       const imgTasks = [

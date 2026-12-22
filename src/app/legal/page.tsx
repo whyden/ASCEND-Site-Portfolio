@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { TransitionLink } from "@/components/fx/TransitionLink";
 import { site } from "@/config/site";
 
 export const metadata: Metadata = {
@@ -17,6 +17,6 @@ export default function LegalPage() {
     <h2>Контакт</h2>
     <p><a href={site.telegramUrl} target="_blank" rel="noopener noreferrer">Telegram @{site.telegram}</a></p>
     <p>Переход по ссылке открывает Telegram для самостоятельного обращения.</p>
-    <p><Link href="/privacy/">Информация о работе сайта и технических данных</Link></p>
+    <p><TransitionLink href="/privacy/">Информация о работе сайта и технических данных</TransitionLink></p>
   </article>;
 }

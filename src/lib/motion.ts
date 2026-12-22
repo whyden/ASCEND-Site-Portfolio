@@ -30,41 +30,40 @@ export function observeMotionMode(setup: () => void | (() => void)) {
   };
 }
 
-// The native scroll event can arrive one paint after Lenis moved the page.
-// Update pinned layers immediately, with native events as a fallback.
-const subscribers = new Set<() => void>();
+// Native scroll events run before animation callbacks. Update scroll positions
+// here so each canvas samples the same frame as the sticky DOM layers.
+const subscribers = new Set<(y: number) => void>();
 export function flushScroll() {
-  for (const update of subscribers) update();
+  const y = window.scrollY;
+  for (const update of subscribers) update(y);
 }
 
 export function subscribeScroll(callback: () => void) {
   let frame: number | null = null;
   let disposed = false;
   let lastY = window.scrollY;
-  const sync = () => {
-    const y = window.scrollY;
+  const sync = (y: number) => {
     if (disposed || lastY === y) return;
     lastY = y;
     callback();
   };
-  const run = () => {
-    frame = null;
-    sync();
+  const resize = () => {
+    lastY = NaN;
+    if (frame !== null) return;
+    frame = requestAnimationFrame(() => {
+      frame = null;
+      sync(window.scrollY);
+    });
   };
-  const onChange = () => {
-    if (disposed || frame !== null || lastY === window.scrollY) return;
-    frame = requestAnimationFrame(run);
-  };
-  const resize = () => { lastY = NaN; onChange(); };
   subscribers.add(sync);
-  window.addEventListener("scroll", onChange, { passive: true });
+  if (subscribers.size === 1) window.addEventListener("scroll", flushScroll, { passive: true });
   window.addEventListener("resize", resize);
   callback();
   return () => {
     disposed = true;
     subscribers.delete(sync);
     if (frame !== null) cancelAnimationFrame(frame);
-    window.removeEventListener("scroll", onChange);
+    if (!subscribers.size) window.removeEventListener("scroll", flushScroll);
     window.removeEventListener("resize", resize);
   };
 }

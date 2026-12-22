@@ -5,7 +5,7 @@ import { range, smooth } from "./motion";
 // handles twist through the fan, concentrating reflections along the fold.
 function drawSilk(
   ctx: CanvasRenderingContext2D, w: number, h: number, phase: number,
-  spread: number, intensity: number, reverse: boolean, dx: number, dy: number,
+  spread: number, intensity: number, reverse: boolean, dx: number, dy: number, compact: boolean,
 ) {
   ctx.save();
   if (reverse) {
@@ -28,17 +28,18 @@ function drawSilk(
   ctx.globalCompositeOperation = "lighter";
   ctx.translate(dx * .35, dy * .35);
   const arc = .13 * Math.sin(phase * .61);
-  for (let j = 0; j < 22; j++) {
-    const u = (j / 22) ** 2;
+  const distant = compact ? 11 : 22;
+  for (let j = 0; j < distant; j++) {
+    const u = (j / distant) ** 2;
     ctx.beginPath();
     ctx.moveTo(-.15, .95 - .46 * u - spread);
     ctx.bezierCurveTo(.12, .29 + arc - spread, .54, .42 - .42 * u - spread, 1.08, -.12 + arc);
-    ctx.lineWidth = (j === 0 ? 1.5 : 2.8) / unit;
+    ctx.lineWidth = (j === 0 ? 1.5 : compact ? 5.6 : 2.8) / unit;
     ctx.globalAlpha = intensity * (j === 0 ? .24 : .085 * (1 - u));
     ctx.stroke();
   }
   ctx.translate(dx * .65, dy * .65);
-  const count = Math.min(110, Math.max(48, Math.ceil(unit * .12)));
+  const count = compact ? 38 : Math.min(110, Math.max(48, Math.ceil(unit * .12)));
   const fold = .42 + .1 * wave;
   const edge = (u: number) => {
     ctx.beginPath();
@@ -56,7 +57,7 @@ function drawSilk(
     const reflection = (.085 * Math.exp(-distance * 6) + .22 * Math.exp(-distance * 54)
       + .038 * Math.exp(-Math.abs(u - .83) * 21)) * 1.45;
     ctx.globalAlpha = intensity * reflection * (.85 + .15 * Math.cos(j * 2.4));
-    ctx.lineWidth = 4.6 / unit;
+    ctx.lineWidth = (compact ? 8 : 4.6) / unit;
     edge(u);
   }
   ctx.lineWidth = 1.1 / unit;
@@ -123,8 +124,8 @@ export function createLandscape(canvas: HTMLCanvasElement, reduced: boolean) {
 
     const spread = .16 * (1 - reveal) + .36 * flight;
     const phase = time * .36 + open * 1.6 + flight * 1.1;
-    drawSilk(context, w, h, phase, spread + .075 * open, reveal * (1 - .5 * hero), false, dx, dy);
-    drawSilk(context, w, h, phase + 2.3, spread + .04 * open, reveal, true, -dx * .72, -dy * .72);
+    drawSilk(context, w, h, phase, spread + .075 * open, reveal * (1 - .5 * hero), false, dx, dy, stacked);
+    drawSilk(context, w, h, phase + 2.3, spread + .04 * open, reveal, true, -dx * .72, -dy * .72, stacked);
 
     context.fillStyle = "#e5e5e5";
     const pixel = w / Math.max(1, canvas.clientWidth);
@@ -178,7 +179,8 @@ export function createLandscape(canvas: HTMLCanvasElement, reduced: boolean) {
   const tick = (now: number) => {
     frame = 0;
     if (dive >= 0.72 || document.hidden) return;
-    if (dirty || now - last >= 14) {
+    // The slow background can run independently from the foreground logo.
+    if (now - last >= (mouse ? 14 : dirty ? 16 : 30)) {
       dirty = false;
       draw(ctx, now);
       last = now;

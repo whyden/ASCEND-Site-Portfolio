@@ -41,6 +41,7 @@ export function Ascent({ model }: { model: string }) {
         )
           return;
         const { vertices, parts } = parseMark(model);
+        const coarsePointer = window.matchMedia("(pointer: coarse)");
         const paintBeam = createBeamPainter(ctx, vertices, parts);
         const dive = createDive(ctx, vertices, parts);
         let frame = 0,
@@ -84,7 +85,7 @@ export function Ascent({ model }: { model: string }) {
           previous = position;
           last = now;
           const time = now * 0.001;
-          const isTouchOrNarrow = window.matchMedia("(pointer: coarse)").matches || w <= 740;
+          const isTouchOrNarrow = coarsePointer.matches || w <= 740;
           const maxScale = isTouchOrNarrow ? 1.25 : 1.5;
           const scale = Math.min(devicePixelRatio, maxScale, 1440 / w);
           if (canvas.width !== Math.round(w * scale) || canvas.height !== Math.round(h * scale)) {
@@ -120,7 +121,8 @@ export function Ascent({ model }: { model: string }) {
           ctx.globalAlpha = 1;
           const progress = 1 - range(t, 0, entering ? 0.53 : 0.61);
           const unit = Math.min(w * 0.8, h * 0.95) / 1120;
-          const rect = mark.getBoundingClientRect();
+          // The graphite logo stays centred. Only the silver exit needs contact geometry.
+          const rect = entering ? box : mark.getBoundingClientRect();
           const pose = contactPose(clamp((h - rect.top) / (h + rect.height)), time);
           const yaw = entering ? 0.32 + 0.08 * Math.sin(time * 0.6) : pose.angle;
           const pitch = entering ? -0.18 : pose.pitch;

@@ -1,11 +1,18 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { clamp, observeMotionMode, prefersLiteEffects } from "@/lib/motion";
+import { clamp, observeMotionMode, prefersLiteEffects, subscribeScroll } from "@/lib/motion";
 import { paintFace, parseMark } from "@/lib/mark3d.mjs";
 import { createMarkInteraction } from "@/lib/markInteraction";
 
-type Draw = (ctx: CanvasRenderingContext2D, w: number, h: number, p: number, time: number) => void;
+type Draw = (
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  p: number,
+  time: number,
+  compact?: boolean,
+) => void;
 const { cos, sin, PI } = Math;
 
 export function contactPose(p: number, time: number) {
@@ -57,7 +64,7 @@ function logo(source: string, context: CanvasRenderingContext2D) {
 // A single edge separates the two planes. Its fine reflection lines fan out
 // with the scroll position, then contract back into the next surface.
 function edge(reverse: boolean): Draw {
-  return (ctx, w, h, p) => {
+  return (ctx, w, h, p, _time, compact = false) => {
     const bend = sin(p * PI);
     const dark = "#080808",
       light = "#f6f6f4";
@@ -82,7 +89,6 @@ function edge(reverse: boolean): Draw {
     ctx.lineTo(-2, h + 2);
     ctx.fillStyle = reverse ? light : dark;
     ctx.fill();
-    const compact = w <= 740 || window.matchMedia("(pointer: coarse)").matches;
     const steps = compact ? 10 : 18;
     const alphaScale = compact ? 1.35 : 1;
     for (let i = -steps; i <= steps; i++) {
@@ -122,6 +128,7 @@ export function Silver({
         if (!canvas || !ctx) return;
         const { paint, control } = divider ? { paint: edge(divider === "light"), control: null } : logo(model, ctx);
         const still = prefersLiteEffects();
+        const coarsePointer = window.matchMedia("(pointer: coarse)");
         let visible = false,
           frame = 0,
           last = -Infinity;
@@ -133,7 +140,7 @@ export function Silver({
           last = now;
           const { top, width, height } = canvas.getBoundingClientRect();
           if (!width || !height) return;
-          const isTouchOrNarrow = window.matchMedia("(pointer: coarse)").matches || width <= 740;
+          const isTouchOrNarrow = coarsePointer.matches || width <= 740;
           const maxDpr = isTouchOrNarrow ? 1.25 : 1.5;
           const dpr = Math.min(maxDpr, window.devicePixelRatio, 1440 / width);
           const w = Math.round(width * dpr),
@@ -146,7 +153,7 @@ export function Silver({
           ctx.save();
           ctx.scale(dpr, dpr);
           ctx.clearRect(0, 0, width, height);
-          paint(ctx, width, height, p, still ? 0 : now * 0.001);
+          paint(ctx, width, height, p, still ? 0 : now * 0.001, isTouchOrNarrow);
           ctx.restore();
         };
         const request = () => {
@@ -160,13 +167,13 @@ export function Silver({
           { rootMargin: "100px" },
         );
         observer.observe(canvas);
-        if (divider && !still) window.addEventListener("scroll", request, { passive: true });
+        const stopScroll = divider && !still ? subscribeScroll(request) : null;
         window.addEventListener("resize", request);
         return () => {
           control?.dispose();
           observer.disconnect();
           window.removeEventListener("resize", request);
-          window.removeEventListener("scroll", request);
+          stopScroll?.();
           cancelAnimationFrame(frame);
         };
       }),

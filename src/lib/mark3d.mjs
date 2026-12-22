@@ -6,8 +6,13 @@ function normal(a,b,c) {
   return n.map(value => value / Math.hypot(...n));
 }
 
+/** @type {Map<string, { vertices: number[][], parts: number[][][] }>} */
+const markCache = new Map();
+
 // The two convex solids use positive absolute OBJ vertex indices.
 export function parseMark(source) {
+  const cached = markCache.get(source);
+  if (cached) return cached;
   /** @type {number[][]} */
   const vertices = [];
   /** @type {number[][][]} */
@@ -18,7 +23,9 @@ export function parseMark(source) {
     if (type === "v") vertices.push(fields.map(Number));
     if (type === "f") parts.at(-1).push(fields.map(index => Number(index)-1));
   }
-  return { vertices, parts };
+  const result = { vertices, parts };
+  markCache.set(source, result);
+  return result;
 }
 
 // Two caps, four sides, then the narrow polished bands around each cap.

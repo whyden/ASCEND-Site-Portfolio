@@ -1,34 +1,54 @@
 "use client";
 
 import { useLayoutEffect, useRef } from "react";
+import { subscribeScroll } from "@/lib/motion";
 import { seekScroll } from "@/lib/scroll";
+
+const RAIL_QUERY = "(hover: hover) and (pointer: fine) and (forced-colors: none)";
 
 export function ScrollRail() {
   const ref = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
-    const rail = ref.current!;
+    const rail = ref.current;
+    if (!rail) return;
     const root = document.documentElement;
-    const sync = () => {
-      rail.value = String(window.scrollY);
-      rail.setAttribute("aria-valuetext", Math.round(rail.valueAsNumber / Number(rail.max) * 100) + "%");
+    const media = window.matchMedia(RAIL_QUERY);
+    let teardown: (() => void) | null = null;
+
+    const mount = () => {
+      teardown?.();
+      teardown = null;
+      if (!media.matches) return;
+
+      const sync = () => {
+        rail.value = String(window.scrollY);
+        rail.setAttribute("aria-valuetext", Math.round(rail.valueAsNumber / Number(rail.max) * 100) + "%");
+      };
+      const measure = () => {
+        const limit = root.scrollHeight - root.clientHeight;
+        rail.hidden = limit <= 0;
+        rail.max = String(Math.max(1, limit));
+        sync();
+      };
+      root.dataset.rail = "";
+      measure();
+      const observer = new ResizeObserver(measure);
+      observer.observe(document.body);
+      window.addEventListener("resize", measure);
+      const stopScroll = subscribeScroll(sync);
+      teardown = () => {
+        delete root.dataset.rail;
+        observer.disconnect();
+        window.removeEventListener("resize", measure);
+        stopScroll();
+      };
     };
-    const measure = () => {
-      const limit = root.scrollHeight - root.clientHeight;
-      rail.hidden = limit <= 0;
-      rail.max = String(Math.max(1, limit));
-      sync();
-    };
-    root.dataset.rail = "";
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(document.body);
-    window.addEventListener("resize", measure);
-    window.addEventListener("scroll", sync, { passive: true });
+
+    mount();
+    media.addEventListener("change", mount);
     return () => {
-      delete root.dataset.rail;
-      observer.disconnect();
-      window.removeEventListener("resize", measure);
-      window.removeEventListener("scroll", sync);
+      media.removeEventListener("change", mount);
+      teardown?.();
     };
   }, []);
 

@@ -7,8 +7,8 @@ export const dynamic = "force-static";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   return [
-    { url: site.url },
-    { url: `${site.url}/cases` },
-    ...cases.map((item) => ({ url: `${site.url}/cases/${item.slug}` })),
+    { url: `${site.url}/` },
+    { url: `${site.url}/cases/` },
+    ...cases.map((item) => ({ url: `${site.url}/cases/${item.slug}/` })),
   ];
 }

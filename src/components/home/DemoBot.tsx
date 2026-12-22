@@ -35,46 +35,54 @@ export function DemoBot() {
     }
 
     let alive = true;
-    let visible = false;
+    let runId = 0;
     let timer = 0;
-    const wait = (ms: number) =>
-      new Promise<void>((resolve) => {
-        timer = window.setTimeout(resolve, ms);
+    const stop = () => {
+      runId += 1;
+      window.clearTimeout(timer);
+      timer = 0;
+    };
+    const wait = (ms: number, id: number) =>
+      new Promise<boolean>((resolve) => {
+        timer = window.setTimeout(() => {
+          timer = 0;
+          resolve(alive && id === runId);
+        }, ms);
       });
+
+    const play = async (id: number) => {
+      while (alive && id === runId) {
+        setShown(0);
+        if (!(await wait(500, id))) return;
+        for (let index = 0; alive && id === runId && index < MESSAGES.length; index += 1) {
+          if (MESSAGES[index].from === "bot") {
+            setTyping(true);
+            if (!(await wait(TYPING_MS, id))) return;
+            setTyping(false);
+          }
+          setShown(index + 1);
+          if (!(await wait(READING_MS, id))) return;
+        }
+        if (!(await wait(HOLD_MS, id))) return;
+      }
+    };
 
     const observer = new IntersectionObserver(
       ([entry]) => {
-        visible = entry.isIntersecting;
+        stop();
+        if (entry.isIntersecting) {
+          void play(runId);
+        } else {
+          setTyping(false);
+        }
       },
       { threshold: 0.3 },
     );
     observer.observe(element);
 
-    const play = async () => {
-      while (alive) {
-        if (!visible) {
-          await wait(400);
-          continue;
-        }
-        setShown(0);
-        await wait(500);
-        for (let index = 0; alive && index < MESSAGES.length; index += 1) {
-          if (MESSAGES[index].from === "bot") {
-            setTyping(true);
-            await wait(TYPING_MS);
-            setTyping(false);
-          }
-          setShown(index + 1);
-          await wait(READING_MS);
-        }
-        await wait(HOLD_MS);
-      }
-    };
-    play();
-
     return () => {
       alive = false;
-      window.clearTimeout(timer);
+      stop();
       observer.disconnect();
     };
   }), []);

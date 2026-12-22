@@ -17,12 +17,19 @@ export function useReel(count: number, wrapSides = false) {
     const section = ref.current;
     const stage = section?.querySelector<HTMLElement>(".reel-stage");
     if (!section || !stage) return;
-    let distance = 0, last = -1;
+    let distance = 0, last = -1, lastFraction = -1;
     const orbit = stage.querySelector<HTMLElement>(".orbit-lines");
+    const track = stage.querySelector<HTMLElement>(".case-track");
     const slides = Array.from(stage.querySelectorAll<HTMLElement>("[data-slide]"));
     const update = () => {
       if (!distance) return;
-      const progress = clamp(-section.getBoundingClientRect().top / distance) * (count - 1);
+      const fraction = clamp(-section.getBoundingClientRect().top / distance);
+      // The cases pause at each stop, but the indicator follows every scroll pixel.
+      if (track && fraction !== lastFraction) {
+        track.style.setProperty("--progress", String(fraction));
+        lastFraction = fraction;
+      }
+      const progress = fraction * (count - 1);
       const n = Math.floor(progress);
       const position = n + smooth(range(progress - n, .14, .86));
       if (position === last) return;
@@ -40,8 +47,11 @@ export function useReel(count: number, wrapSides = false) {
       }
     };
     const measure = () => {
-      last = -1;
       const pin = !prefersLiteEffects() && stage.offsetHeight <= Math.ceil(innerHeight) + 28;
+      if (pin === section.classList.contains("pinned") &&
+        distance === (pin ? slideTravel(section,stage) : 0)) return;
+      last = lastFraction = -1;
+      if (!pin) track?.style.removeProperty("--progress");
       section.classList.toggle("pinned",pin);
       distance = pin ? slideTravel(section,stage) : 0;
       if (!pin) for (const slide of slides) {
@@ -58,6 +68,12 @@ export function useReel(count: number, wrapSides = false) {
     const stop = subscribeScroll(update);
     return () => {
       stop();
+      section.classList.remove("pinned");
+      track?.style.removeProperty("--progress");
+      for (const slide of slides) {
+        slide.style.removeProperty("--delta");
+        slide.style.removeProperty("--away");
+      }
       resize.disconnect();
       window.removeEventListener("resize",measure);
       window.visualViewport?.removeEventListener("resize",measure);

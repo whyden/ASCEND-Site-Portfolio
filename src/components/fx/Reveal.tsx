@@ -10,22 +10,33 @@ import {
   type ReactNode,
 } from "react";
 
+let sharedObserver: IntersectionObserver | null = null;
+
+function getObserver() {
+  if (!sharedObserver) {
+    sharedObserver = new IntersectionObserver(
+      (entries, observer) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          entry.target.classList.add("is-in");
+          observer.unobserve(entry.target);
+        }
+      },
+      { rootMargin: "0px 0px -6% 0px", threshold: 0.04 },
+    );
+  }
+  return sharedObserver;
+}
+
 // Marks an element with .is-in once it scrolls into view. The motion itself lives in globals.css.
 export function useInView<T extends HTMLElement>() {
   const ref = useRef<T>(null);
   useEffect(() => {
     const element = ref.current;
     if (!element) return;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (!entry.isIntersecting) return;
-        element.classList.add("is-in");
-        observer.disconnect();
-      },
-      { rootMargin: "0px 0px -6% 0px", threshold: 0.04 },
-    );
+    const observer = getObserver();
     observer.observe(element);
-    return () => observer.disconnect();
+    return () => observer.unobserve(element);
   }, []);
   return ref;
 }

@@ -174,6 +174,7 @@ export function animateMark(
   const reversed = [...solids].reverse();
   const beams = [beamMotion(17), beamMotion(22)];
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const coarsePointer = window.matchMedia("(pointer: coarse)");
   let displayProgress = playing ? 0 : 1;
   let loadTarget = playing ? 0.08 : 1;
   let completedAt: number | null = playing ? null : performance.now() - assembly * 0.2;
@@ -299,7 +300,7 @@ export function animateMark(
       turn = progress;
       view = nextView;
       if (view) {
-        const isTouchOrNarrow = window.matchMedia("(pointer: coarse)").matches || view.width <= 740;
+        const isTouchOrNarrow = coarsePointer.matches || view.width <= 740;
         const maxDensity = isTouchOrNarrow ? 1.5 : 2;
         const density = Math.min(maxDensity, window.devicePixelRatio, 2000 / Math.max(view.width, view.height));
         const width = Math.round(view.width * density);

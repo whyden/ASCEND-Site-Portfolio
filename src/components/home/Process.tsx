@@ -143,7 +143,9 @@ export function Process({ model }: { model: string }) {
         const ctx = canvas?.getContext("2d");
         if (!section || !stage || !canvas || !path || !ctx) return;
         const captions = stage.querySelectorAll<HTMLElement>(".route-caption");
+        const captionOpacity = Array.from(captions, () => -1);
         const still = prefersLiteEffects();
+        const coarsePointer = window.matchMedia("(pointer: coarse)");
         const mark = canvas.parentElement!;
         const mesh = parseMark(model);
         const control = createMarkInteraction(ctx, mesh.vertices, mesh.parts);
@@ -152,7 +154,7 @@ export function Process({ model }: { model: string }) {
           previousFlight = 0,
           previousAssembly = -1;
         const sizeCanvas = () => {
-          const isTouchOrNarrow = window.matchMedia("(pointer: coarse)").matches || canvas.clientWidth <= 740;
+          const isTouchOrNarrow = coarsePointer.matches || canvas.clientWidth <= 740;
           const maxScale = isTouchOrNarrow ? 1.25 : 1.5;
           const scale = Math.min(maxScale, devicePixelRatio, 1440 / Math.max(1, canvas.clientWidth));
           const width = Math.max(1, Math.round(canvas.clientWidth * scale));
@@ -246,8 +248,11 @@ export function Process({ model }: { model: string }) {
           stage.style.setProperty("--start", String(1 - smooth(range(position, 0, 0.17))));
           captions.forEach((caption, i) => {
             const distance = i - position;
-            caption.style.opacity = String(1 - smooth(range(Math.abs(distance), 0.05, 0.34)));
-            caption.style.transform = `translateY(calc(-50% + ${clamp(distance, -1, 1) * 18}svh))`;
+            const opacity = 1 - smooth(range(Math.abs(distance), 0.05, 0.34));
+            if (opacity === 0 && captionOpacity[i] === 0) return;
+            captionOpacity[i] = opacity;
+            caption.style.opacity = String(opacity);
+            caption.style.transform = `translate3d(0, calc(-50% + ${clamp(distance, -1, 1) * 18}svh), 0)`;
           });
         };
         const measure = () => {
@@ -259,6 +264,7 @@ export function Process({ model }: { model: string }) {
             lastH = sh;
             track = route(sw <= sh);
             path.setAttribute("d", track.d);
+            captionOpacity.fill(-1);
             stage.style.removeProperty("--route-x");
             sync();
           }

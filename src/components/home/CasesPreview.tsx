@@ -1,13 +1,13 @@
 "use client";
 
 import { DynamicBackground } from "./DynamicBackground";
-import { useCallback, useState } from "react";
+import { useCallback, useState, type CSSProperties } from "react";
 import { ArrowUpRight } from "@/components/brand/Logo";
 import { TransitionLink } from "@/components/fx/TransitionLink";
 import { CaseCover } from "@/components/cases/CaseCover";
 import { CaseDialog } from "@/components/cases/CaseDialog";
 import { cases, type CaseStudy } from "@/data/cases";
-import { Arrows, useReel } from "./Reel";
+import { useReel } from "./Reel";
 import { useGalleryFlight } from "./useGalleryFlight";
 
 const HOME_SLUGS = ["404-upk", "taranova-permanent", "almari"] as const;
@@ -79,7 +79,23 @@ export function CasesPreview() {
               </div>
             ))}
           </div>
-          <Arrows label="Проекты" active={active} count={selection.length} go={go}/>
+          <label className="case-progress" style={{ "--selected": active / Math.max(1, selection.length - 1) } as CSSProperties}>
+            <span className={`case-bound${active === 0 ? " is-active" : ""}`} aria-hidden="true">01</span>
+            <span className="case-track">
+              <span className="case-stops" aria-hidden="true">
+                {selection.map((work, i) => (
+                  <i key={work.slug} className={i <= active ? "is-passed" : undefined} />
+                ))}
+              </span>
+              <span className="case-fill" aria-hidden="true" />
+              <span className="case-cursor" aria-hidden="true" />
+              <input type="range" min={1} max={selection.length} value={active + 1}
+                aria-label="Выбрать проект"
+                aria-valuetext={`${active + 1} из ${selection.length} — ${selection[active].brand}`}
+                onChange={event => go(event.currentTarget.valueAsNumber - 1)} />
+            </span>
+            <span className={`case-bound${active === selection.length - 1 ? " is-active" : ""}`} aria-hidden="true">{String(selection.length).padStart(2, "0")}</span>
+          </label>
         </div>
       </div>
       <CaseDialog item={opened?.item ?? null} from={opened?.from ?? null} onClose={close}/>

@@ -81,6 +81,8 @@ export function HeroScene({ model }: { model: string }) {
     let distance = 1;
     let lastP = -1;
     let lastS = -1;
+    let lastOpen = -1;
+    let lastDive = -1;
 
     const measure = () => {
       const box = logo.getBoundingClientRect();
@@ -104,6 +106,7 @@ export function HeroScene({ model }: { model: string }) {
       distance = Math.max(1, scene.offsetHeight - stageBox.height);
       lastP = -1;
       lastS = -1;
+      lastOpen = lastDive = -1;
     };
 
     const update = () => {
@@ -113,16 +116,22 @@ export function HeroScene({ model }: { model: string }) {
       lastP = p;
       const open = smooth(range(p, 0, OPEN));
       const d = range(p, HOLD, DIVE_END);
-      placeIntro(open, d);
-      stage.style.setProperty("--open", String(open));
-      menu?.style.setProperty("--open", String(open));
-      rail?.style.setProperty("--open", String(open));
-      stage.classList.toggle("at-start", open < 0.36);
-      stage.classList.toggle("show-actions", open > 0.55);
-      hint.style.visibility = open >= 0.4 ? "hidden" : "visible";
-      hint.style.opacity = String(1 - range(open, 0, 0.4));
+      if (open !== lastOpen || d !== lastDive) {
+        placeIntro(open, d);
+        landscape.update(open, d);
+        lastDive = d;
+      }
+      if (open !== lastOpen) {
+        lastOpen = open;
+        stage.style.setProperty("--open", String(open));
+        menu?.style.setProperty("--open", String(open));
+        rail?.style.setProperty("--open", String(open));
+        stage.classList.toggle("at-start", open < 0.36);
+        stage.classList.toggle("show-actions", open > 0.55);
+        hint.style.visibility = open >= 0.4 ? "hidden" : "visible";
+        hint.style.opacity = String(1 - range(open, 0, 0.4));
+      }
       const s = range(p, DIVE_END, 1);
-      landscape.update(open, d);
 
       const leaving = smooth(range(d, 0, 0.24));
       body.style.opacity = (1 - leaving).toFixed(3);

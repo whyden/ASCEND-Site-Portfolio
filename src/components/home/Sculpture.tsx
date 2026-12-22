@@ -153,6 +153,7 @@ export function Sculpture() {
         const process = document.getElementById("process");
         const media = process?.querySelector<HTMLElement>(".process-mark");
         if (!canvas || !ctx || !why || !process || !media || prefersLiteEffects()) return;
+        const coarsePointer = window.matchMedia("(pointer: coarse)");
         let frame = 0,
           last = -1,
           previous = -1;
@@ -207,7 +208,7 @@ export function Sculpture() {
           canvas.style.opacity = String(mix(w < h ? 0.115 : 0.15, 1, ease(t, 0.075, 0.24)));
           const size = Math.min(w, h);
           const scale = size * (mix(0.58, 1 / 3.18, ease(t, 0, 0.205)) - 0.035 * sweep);
-          const isTouchOrNarrow = window.matchMedia("(pointer: coarse)").matches || w <= 740;
+          const isTouchOrNarrow = coarsePointer.matches || w <= 740;
           const maxRatio = isTouchOrNarrow ? 1.25 : 1.5;
           const ratio = Math.min(maxRatio, devicePixelRatio, 1440 / w);
           if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) {

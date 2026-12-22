@@ -4,12 +4,14 @@ import type Lenis from "lenis";
 import { useEffect } from "react";
 import { flushScroll, observeMotionMode, prefersLiteEffects } from "@/lib/motion";
 import { advanceScroll, setLenis } from "@/lib/scroll";
+import { FINE_POINTER_QUERY } from "@/lib/effects";
 
 const HERO_LERP = .1;
 
 export function SmoothScroll() {
   useEffect(() => observeMotionMode(() => {
-    if (prefersLiteEffects()) return;
+    // Let the compositor handle swipes and momentum, including interruption.
+    if (prefersLiteEffects() || !matchMedia(FINE_POINTER_QUERY).matches) return;
     let disposed = false;
     let frame = 0;
     const tick = (now: number) => {
@@ -24,10 +26,7 @@ export function SmoothScroll() {
       if (disposed) return;
       instance = new Lenis({
         lerp: HERO_LERP,
-        syncTouch: true,
-        touchMultiplier: 1.05,
-        syncTouchLerp: .11,
-        touchInertiaExponent: 1.7,
+        syncTouch: false,
         prevent: node => node.tagName === "DIALOG",
         virtualScroll(data) {
           if ("touches" in data.event && data.event.touches.length > 1) return false;
