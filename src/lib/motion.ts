@@ -30,9 +30,19 @@ export function observeMotionMode(setup: () => void | (() => void)) {
   };
 }
 
-// Native scroll events run before animation callbacks. Update scroll positions
-// here so each canvas samples the same frame as the sticky DOM layers.
+// Native scroll events run before animation callbacks. Lenis drives window.scrollY
+// directly on both desktop and mobile, so window.scrollY is the single zero-desync
+// source of truth for every canvas and sticky DOM layer.
 const subscribers = new Set<(y: number) => void>();
+
+export function getScrollY() {
+  return window.scrollY;
+}
+
+export function snapScrollY() {
+  flushScroll();
+}
+
 export function flushScroll() {
   const y = window.scrollY;
   for (const update of subscribers) update(y);

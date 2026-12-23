@@ -58,6 +58,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   themeColor: "#000000",
   colorScheme: "dark",
+  viewportFit: "cover",
 };
 
 // Runs before first paint and decides whether the intro plays: only on the main page,

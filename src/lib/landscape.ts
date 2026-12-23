@@ -28,18 +28,18 @@ function drawSilk(
   ctx.globalCompositeOperation = "lighter";
   ctx.translate(dx * .35, dy * .35);
   const arc = .13 * Math.sin(phase * .61);
-  const distant = compact ? 11 : 22;
+  const distant = compact ? 8 : 16;
   for (let j = 0; j < distant; j++) {
     const u = (j / distant) ** 2;
     ctx.beginPath();
     ctx.moveTo(-.15, .95 - .46 * u - spread);
     ctx.bezierCurveTo(.12, .29 + arc - spread, .54, .42 - .42 * u - spread, 1.08, -.12 + arc);
-    ctx.lineWidth = (j === 0 ? 1.5 : compact ? 5.6 : 2.8) / unit;
-    ctx.globalAlpha = intensity * (j === 0 ? .24 : .085 * (1 - u));
+    ctx.lineWidth = (j === 0 ? 1.5 : compact ? 6.4 : 3.2) / unit;
+    ctx.globalAlpha = intensity * (j === 0 ? .24 : .1 * (1 - u));
     ctx.stroke();
   }
   ctx.translate(dx * .65, dy * .65);
-  const count = compact ? 38 : Math.min(110, Math.max(48, Math.ceil(unit * .12)));
+  const count = compact ? 26 : Math.min(64, Math.max(38, Math.ceil(unit * .068)));
   const fold = .42 + .1 * wave;
   const edge = (u: number) => {
     ctx.beginPath();
@@ -55,9 +55,9 @@ function drawSilk(
     const u = j / count;
     const distance = Math.abs(u - fold);
     const reflection = (.085 * Math.exp(-distance * 6) + .22 * Math.exp(-distance * 54)
-      + .038 * Math.exp(-Math.abs(u - .83) * 21)) * 1.45;
+      + .038 * Math.exp(-Math.abs(u - .83) * 21)) * 1.65;
     ctx.globalAlpha = intensity * reflection * (.85 + .15 * Math.cos(j * 2.4));
-    ctx.lineWidth = (compact ? 8 : 4.6) / unit;
+    ctx.lineWidth = (compact ? 9 : 5.4) / unit;
     edge(u);
   }
   ctx.lineWidth = 1.1 / unit;
@@ -79,6 +79,7 @@ export function createLandscape(canvas: HTMLCanvasElement, reduced: boolean) {
   let last = 0;
   const start = performance.now();
   const mouse = !reduced && window.matchMedia(FINE_POINTER_QUERY).matches;
+  const coarsePointer = window.matchMedia("(pointer: coarse)");
   let targetX = 0, targetY = 0, x = 0, y = 0;
   const center = () => { targetX = targetY = 0; };
   const move = (event: PointerEvent) => {
@@ -96,6 +97,23 @@ export function createLandscape(canvas: HTMLCanvasElement, reduced: boolean) {
     depth: .2 + .8 * ((i * .381966) % 1) ** 2,
   }));
 
+  const skyGradient = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+  skyGradient.addColorStop(0, "#1a1a1a");
+  skyGradient.addColorStop(.58, "#060606");
+  skyGradient.addColorStop(1, "#000000");
+
+  const veilDesktop = ctx.createLinearGradient(0, 0, 1, 0);
+  veilDesktop.addColorStop(0, "rgba(0,0,0,.82)");
+  veilDesktop.addColorStop(0.72, "rgba(0,0,0,0)");
+
+  const veilMobile = ctx.createLinearGradient(0, 0.78, 0, 0.24);
+  veilMobile.addColorStop(0, "rgba(0,0,0,.82)");
+  veilMobile.addColorStop(0.72, "rgba(0,0,0,0)");
+
+  const shadeGradient = ctx.createRadialGradient(0, 0, .68, 0, 0, 1);
+  shadeGradient.addColorStop(0, "#000");
+  shadeGradient.addColorStop(1, "rgba(0,0,0,0)");
+
   function draw(context: CanvasRenderingContext2D, now: number) {
     const w = canvas.width;
     const h = canvas.height;
@@ -109,18 +127,19 @@ export function createLandscape(canvas: HTMLCanvasElement, reduced: boolean) {
     y += (targetY - y) * follow;
     const dx = x * .019 * (1 - flight);
     const dy = y * .025 * (1 - flight);
-    if (stacked) {
-      context.fillStyle = "#000";
-    } else {
+    context.fillStyle = "#000";
+    context.fillRect(0, 0, w, h);
+    if (!stacked) {
       const focusX = w * (.5 + .21 * hero + dx * 2);
       const focusY = h * (.48 + dy * 2);
-      const sky = context.createRadialGradient(focusX, focusY, 0, focusX, focusY, Math.max(w, h) * .68);
-      sky.addColorStop(0, "#1a1a1a");
-      sky.addColorStop(.58, "#060606");
-      sky.addColorStop(1, "#000000");
-      context.fillStyle = sky;
+      const r = Math.max(w, h) * .68;
+      context.save();
+      context.translate(focusX, focusY);
+      context.scale(r, r);
+      context.fillStyle = skyGradient;
+      context.fillRect(-1, -1, 2, 2);
+      context.restore();
     }
-    context.fillRect(0, 0, w, h);
 
     const spread = .16 * (1 - reveal) + .36 * flight;
     const phase = time * .36 + open * 1.6 + flight * 1.1;
@@ -129,7 +148,7 @@ export function createLandscape(canvas: HTMLCanvasElement, reduced: boolean) {
 
     context.fillStyle = "#e5e5e5";
     const pixel = w / Math.max(1, canvas.clientWidth);
-    const count = stacked ? 42 : dust.length;
+    const count = stacked ? 28 : 88;
     for (let i = 0; i < count; i++) {
       const { u, v, depth } = dust[i];
       const rise = (v + depth * (time * .012 + hero * .12)) % 1;
@@ -137,23 +156,19 @@ export function createLandscape(canvas: HTMLCanvasElement, reduced: boolean) {
       const px = .5 + (u - .5) * zoom + depth * (dx * 2 + .022 * Math.sin(time * .24 + i));
       const py = .5 + (.5 - rise) * zoom + depth * dy * 2;
       const pulse = .55 + .35 * Math.sin(time * (.4 + depth) + i * 7);
+      const r = pixel * (.35 + depth * .81) * zoom;
       context.globalAlpha = reveal * depth * pulse * Math.sin(Math.PI * rise);
-      context.beginPath();
-      context.arc(px * w, py * h, pixel * (.35 + depth * .81) * zoom, 0, 2 * Math.PI);
-      context.fill();
+      context.fillRect(px * w - r, py * h - r, r * 2, r * 2);
     }
     context.globalAlpha = 1;
 
     if (open > 0) {
-      const veil = stacked
-        ? context.createLinearGradient(0, h * 0.78, 0, h * 0.24)
-        : context.createLinearGradient(0, 0, w, 0);
-      veil.addColorStop(0, "rgba(0,0,0,.82)");
-      veil.addColorStop(0.72, "rgba(0,0,0,0)");
+      context.save();
       context.globalAlpha = open * (1 - flight);
-      context.fillStyle = veil;
-      context.fillRect(0, 0, w, h);
-      context.globalAlpha = 1;
+      context.scale(w, h);
+      context.fillStyle = stacked ? veilMobile : veilDesktop;
+      context.fillRect(0, 0, 1, 1);
+      context.restore();
     }
     if (stacked) {
       // Keep a uniform field around both tips. Fade only the moving strands
@@ -162,10 +177,7 @@ export function createLandscape(canvas: HTMLCanvasElement, reduced: boolean) {
       context.translate(w * .5, h * (.48 - .17 * hero));
       context.scale(w * .41, Math.min(w, h * .45));
       context.globalAlpha = hero;
-      const shade = context.createRadialGradient(0, 0, .68, 0, 0, 1);
-      shade.addColorStop(0, "#000");
-      shade.addColorStop(1, "rgba(0,0,0,0)");
-      context.fillStyle = shade;
+      context.fillStyle = shadeGradient;
       context.fillRect(-1, -1, 2, 2);
       context.restore();
       context.globalCompositeOperation = "lighter";
@@ -176,11 +188,12 @@ export function createLandscape(canvas: HTMLCanvasElement, reduced: boolean) {
   }
 
   let dirty = false;
+  let inView = true;
   const tick = (now: number) => {
     frame = 0;
-    if (dive >= 0.72 || document.hidden) return;
+    if (!inView || dive >= 0.72 || document.hidden) return;
     // The slow background can run independently from the foreground logo.
-    if (now - last >= (mouse ? 14 : dirty ? 16 : 30)) {
+    if (dirty || now - last >= 16) {
       dirty = false;
       draw(ctx, now);
       last = now;
@@ -188,14 +201,19 @@ export function createLandscape(canvas: HTMLCanvasElement, reduced: boolean) {
     if (!reduced) frame = requestAnimationFrame(tick);
   };
   const resume = () => {
-    if (!frame) tick(performance.now());
+    if (!frame && inView) tick(performance.now());
   };
-  const resize = () => {
-    const isTouchOrNarrow = window.matchMedia("(pointer: coarse)").matches || canvas.clientWidth <= 740;
+  let lastW = 0;
+  let resizeTimer = 0;
+  const applyResize = () => {
+    const cw = canvas.clientWidth;
+    const ch = canvas.clientHeight;
+    lastW = cw;
+    const isTouchOrNarrow = coarsePointer.matches || cw <= 740;
     const maxRatio = isTouchOrNarrow ? 1 : 1.35;
-    const ratio = Math.min(window.devicePixelRatio, maxRatio, 1440 / Math.max(canvas.clientWidth, canvas.clientHeight));
-    const width = Math.max(1, Math.round(canvas.clientWidth * ratio));
-    const height = Math.max(1, Math.round(canvas.clientHeight * ratio));
+    const ratio = Math.min(window.devicePixelRatio, maxRatio, 1440 / Math.max(cw, ch));
+    const width = Math.max(1, Math.round(cw * ratio));
+    const height = Math.max(1, Math.round(ch * ratio));
     if (canvas.width === width && canvas.height === height && last) return;
     canvas.width = width;
     canvas.height = height;
@@ -205,8 +223,31 @@ export function createLandscape(canvas: HTMLCanvasElement, reduced: boolean) {
     last = -Infinity;
     resume();
   };
+  const resize = () => {
+    const cw = canvas.clientWidth;
+    if (coarsePointer.matches && lastW > 0 && Math.abs(cw - lastW) < 2 && canvas.width > 0) {
+      window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(applyResize, 180);
+      return;
+    }
+    window.clearTimeout(resizeTimer);
+    applyResize();
+  };
   const observer = new ResizeObserver(resize);
   observer.observe(canvas);
+  const io = new IntersectionObserver(
+    ([entry]) => {
+      inView = entry.isIntersecting;
+      if (!inView) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+      } else {
+        resume();
+      }
+    },
+    { threshold: 0 },
+  );
+  io.observe(canvas);
   document.addEventListener("visibilitychange", resume);
   resize();
 
@@ -224,8 +265,11 @@ export function createLandscape(canvas: HTMLCanvasElement, reduced: boolean) {
       document.documentElement.removeEventListener("pointerleave", center);
       window.removeEventListener("blur", center);
       cancelAnimationFrame(frame);
+      window.clearTimeout(resizeTimer);
       observer.disconnect();
+      io.disconnect();
       document.removeEventListener("visibilitychange", resume);
+      canvas.width = canvas.height = 0;
     },
   };
 }

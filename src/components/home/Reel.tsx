@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { clamp, observeMotionMode, prefersLiteEffects, range, smooth, subscribeScroll } from "@/lib/motion";
+import { clamp, getScrollY, observeMotionMode, prefersLiteEffects, range, smooth, subscribeScroll } from "@/lib/motion";
 import { scrollToElement } from "@/lib/scroll";
 
 function slideTravel(section: HTMLElement, stage: HTMLElement) {
@@ -17,66 +17,157 @@ export function useReel(count: number, wrapSides = false) {
     const section = ref.current;
     const stage = section?.querySelector<HTMLElement>(".reel-stage");
     if (!section || !stage) return;
-    let distance = 0, last = -1, lastFraction = -1;
+    const coarsePointer = window.matchMedia("(pointer: coarse)");
+    let sectionTop = 0, distance = 0, last = -1, lastFraction = -1;
+    let lastViewW = 0, stableViewH = window.innerHeight, lastSectionH = 0, resizeTimer = 0;
     const orbit = stage.querySelector<HTMLElement>(".orbit-lines");
     const track = stage.querySelector<HTMLElement>(".case-track");
     const slides = Array.from(stage.querySelectorAll<HTMLElement>("[data-slide]"));
+    const devices = slides.map(s => s.querySelector<HTMLElement>(".device"));
+    const phones = slides.map(s => s.querySelector<HTMLElement>(".device-phone"));
+    const prevDelta = slides.map(() => "");
+    const prevAway = slides.map(() => "");
+    const prevOpacity = slides.map(() => "");
+    const clearSlideStyles = () => {
+      for (let i = 0; i < slides.length; i++) {
+        slides[i].style.removeProperty("--delta");
+        slides[i].style.removeProperty("--away");
+        slides[i].style.removeProperty("opacity");
+        devices[i]?.style.removeProperty("transform");
+        phones[i]?.style.removeProperty("transform");
+      }
+    };
     const update = () => {
       if (!distance) return;
-      const fraction = clamp(-section.getBoundingClientRect().top / distance);
+      const fraction = clamp((getScrollY() - sectionTop) / distance);
+      if (fraction === lastFraction && (fraction === 0 || fraction === 1)) return;
       // The cases pause at each stop, but the indicator follows every scroll pixel.
       if (track && fraction !== lastFraction) {
         track.style.setProperty("--progress", String(fraction));
-        lastFraction = fraction;
       }
+      lastFraction = fraction;
       const progress = fraction * (count - 1);
       const n = Math.floor(progress);
-      const position = n + smooth(range(progress - n, .14, .86));
+      const raw = range(progress - n, .05, .95);
+      const position = n + raw * .35 + smooth(raw) * .65;
       if (position === last) return;
       const current = Math.round(position);
       if (current !== Math.round(last)) setActive(current);
       last = position;
-      orbit?.style.setProperty("--position",String(position));
-      for (const slide of slides) {
+      orbit?.style.setProperty("--position", String(position));
+      for (let i = 0; i < slides.length; i++) {
+        const slide = slides[i];
         const offset = Number(slide.dataset.slide) - position;
         // Invisible devices stop at the edge instead of transforming their
         // entire 3D subtree on every frame of the other slides.
-        const d = wrapSides ? offset - Math.round(offset / count) * count : clamp(offset,-1,1);
-        slide.style.setProperty("--delta",d.toFixed(4));
-        slide.style.setProperty("--away",Math.abs(d).toFixed(4));
+        const d = wrapSides ? offset - Math.round(offset / count) * count : clamp(offset, -1, 1);
+        const away = Math.abs(d);
+        if (wrapSides) {
+          const deltaStr = d.toFixed(4);
+          const awayStr = away.toFixed(4);
+          if (deltaStr !== prevDelta[i]) {
+            prevDelta[i] = deltaStr;
+            slide.style.setProperty("--delta", deltaStr);
+          }
+          if (awayStr !== prevAway[i]) {
+            prevAway[i] = awayStr;
+            slide.style.setProperty("--away", awayStr);
+          }
+        } else {
+          // Write directly on leaf 3D nodes instead of inherited CSS vars so
+          // sibling .chassis subtrees never suffer style-recalc cascades.
+          const deltaStr = d.toFixed(4);
+          if (deltaStr !== prevDelta[i]) {
+            prevDelta[i] = deltaStr;
+            const opStr = clamp(2.4 - away * 2.8).toFixed(3);
+            if (opStr !== prevOpacity[i]) {
+              prevOpacity[i] = opStr;
+              slide.style.opacity = opStr;
+            }
+            const device = devices[i];
+            if (device) {
+              const clampedAway = away < 1 ? away : 1;
+              device.style.transform =
+                `translate3d(${(d * 64).toFixed(3)}%,${(d * -36).toFixed(3)}%,${(away * -355).toFixed(2)}px) ` +
+                `scale(${(1 - clampedAway * 0.56).toFixed(4)}) ` +
+                `rotateY(${(-32 + d * 88).toFixed(3)}deg) rotateX(14deg) rotateZ(${(-4 - d * 9).toFixed(3)}deg)`;
+            }
+            const phone = phones[i];
+            if (phone) {
+              phone.style.transform =
+                `translateZ(${(12 + away * 12).toFixed(3)}cqw) rotateY(48deg) rotateZ(-6deg)`;
+            }
+          }
+        }
       }
     };
-    const measure = () => {
-      const pin = !prefersLiteEffects() && stage.offsetHeight <= Math.ceil(innerHeight) + 28;
-      if (pin === section.classList.contains("pinned") &&
-        distance === (pin ? slideTravel(section,stage) : 0)) return;
+    const applyMeasure = () => {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      lastViewW = vw;
+      stableViewH = vh;
+      lastSectionH = section.offsetHeight;
+      const nextTop = section.getBoundingClientRect().top + window.scrollY;
+      const pin =
+        !prefersLiteEffects() &&
+        (coarsePointer.matches
+          ? stage.offsetHeight <= Math.ceil(vh) + 48
+          : stage.offsetHeight <= Math.ceil(vh) + 28);
+      const nextDist = pin ? slideTravel(section, stage) : 0;
+      if (pin === section.classList.contains("pinned") && distance === nextDist && sectionTop === nextTop) return;
+      sectionTop = nextTop;
       last = lastFraction = -1;
+      prevDelta.fill("");
+      prevAway.fill("");
+      prevOpacity.fill("");
       if (!pin) track?.style.removeProperty("--progress");
-      section.classList.toggle("pinned",pin);
-      distance = pin ? slideTravel(section,stage) : 0;
-      if (!pin) for (const slide of slides) {
-        slide.style.removeProperty("--delta");
-        slide.style.removeProperty("--away");
-      }
+      section.classList.toggle("pinned", pin);
+      distance = nextDist;
+      if (!pin) clearSlideStyles();
       update();
+    };
+    const measure = () => {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const widthChanged = Math.abs(vw - lastViewW) >= 2 || !lastViewW;
+      const nextSectionH = section.offsetHeight;
+      const nextTop = section.getBoundingClientRect().top + window.scrollY;
+      if (
+        coarsePointer.matches &&
+        !widthChanged &&
+        Math.abs(vh - stableViewH) < 180 &&
+        nextSectionH === lastSectionH &&
+        section.classList.contains("pinned")
+      ) {
+        if (sectionTop !== nextTop) {
+          sectionTop = nextTop;
+          update();
+        }
+        window.clearTimeout(resizeTimer);
+        resizeTimer = window.setTimeout(applyMeasure, 180);
+        return;
+      }
+      window.clearTimeout(resizeTimer);
+      applyMeasure();
     };
     const resize = new ResizeObserver(measure);
     resize.observe(stage);
-    window.addEventListener("resize",measure);
-    window.visualViewport?.addEventListener("resize",measure);
+    resize.observe(section);
+    window.addEventListener("resize", measure, { passive: true });
+    window.addEventListener("load", measure, { passive: true });
+    window.visualViewport?.addEventListener("resize", measure);
     measure();
     const stop = subscribeScroll(update);
     return () => {
       stop();
+      window.clearTimeout(resizeTimer);
       section.classList.remove("pinned");
       track?.style.removeProperty("--progress");
-      for (const slide of slides) {
-        slide.style.removeProperty("--delta");
-        slide.style.removeProperty("--away");
-      }
+      clearSlideStyles();
       resize.disconnect();
-      window.removeEventListener("resize",measure);
-      window.visualViewport?.removeEventListener("resize",measure);
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("load", measure);
+      window.visualViewport?.removeEventListener("resize", measure);
     };
   }), [count,wrapSides]);
   function go(index: number) {

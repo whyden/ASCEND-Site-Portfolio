@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { clamp, observeMotionMode, prefersLiteEffects, range, smooth, subscribeScroll } from "@/lib/motion";
+import { clamp, getScrollY, observeMotionMode, prefersLiteEffects, range, smooth, subscribeScroll } from "@/lib/motion";
 import { parseMark } from "@/lib/mark3d.mjs";
 import { createBeamPainter } from "@/lib/markPlates";
 import { createDive } from "@/lib/markDive";
@@ -47,11 +47,62 @@ export function Ascent({ model }: { model: string }) {
         let frame = 0,
           active = false,
           previous = -1,
-          last = 0;
+          last = 0,
+          casesBottom = 0,
+          faqTop = 0,
+          faqBottom = 0,
+          endTop = 0,
+          contactH = 0,
+          viewW = document.documentElement.clientWidth,
+          viewH = window.innerHeight,
+          lastW = 0,
+          canvasScale = 1,
+          markLeft = 0,
+          markTop = 0,
+          markW = 0,
+          markH = 0,
+          markMeasuredForLanding = false;
+        const zeroOffsets: number[][] = [[0, 0, 0], [0, 0, 0]];
+        const projOut: number[] = [0, 0, 0];
+        const measureMark = () => {
+          const r = mark.getBoundingClientRect();
+          const d = destination.getBoundingClientRect();
+          // Relative to the destination box so coordinates remain exact once
+          // .landing fixes .destination at (0, 0).
+          markLeft = r.left - d.left;
+          markTop = r.top - d.top;
+          markW = r.width;
+          markH = r.height;
+          markMeasuredForLanding = true;
+        };
+        const applyMeasureLayout = () => {
+          const sy = window.scrollY;
+          const nextW = document.documentElement.clientWidth;
+          casesBottom = cases.getBoundingClientRect().bottom + sy;
+          const fb = faq.getBoundingClientRect();
+          faqTop = fb.top + sy;
+          faqBottom = fb.bottom + sy;
+          endTop = end.getBoundingClientRect().top + sy;
+          contactH = destination.offsetHeight;
+          lastW = nextW;
+          viewW = nextW;
+          viewH = window.innerHeight;
+          const isTouchOrNarrow = coarsePointer.matches || viewW <= 740;
+          const maxScale = isTouchOrNarrow ? 1.25 : 1.5;
+          canvasScale = Math.min(devicePixelRatio, maxScale, 1440 / Math.max(1, viewW));
+          const nw = Math.round(viewW * canvasScale);
+          const nh = Math.round(viewH * canvasScale);
+          if (canvas.width !== nw || canvas.height !== nh) {
+            canvas.width = nw;
+            canvas.height = nh;
+          }
+          measureMark();
+        };
         const reset = () => {
           if (!active) return;
           active = false;
           previous = -1;
+          markMeasuredForLanding = false;
           cases.classList.remove("folding");
           end.classList.remove("landing");
           stage.inert = end.inert = false;
@@ -59,50 +110,57 @@ export function Ascent({ model }: { model: string }) {
           for (const key of ["arrival", "read", "distance"]) faq.style.removeProperty("--" + key);
           for (const key of ["screens", "hide-labels", "retreat"]) cases.style.removeProperty("--" + key);
           for (const key of ["contact-height", "dusk", "mark", "words"]) end.style.removeProperty("--" + key);
-          canvas.width = canvas.height = 1;
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          canvas.style.visibility = "hidden";
         };
         const draw = (timestamp?: number) => {
           if (timestamp !== undefined) advanceScroll(timestamp);
           const now = timestamp ?? performance.now();
           frame = 0;
-          const w = document.documentElement.clientWidth,
-            h = innerHeight;
-          const hold = h - cases.getBoundingClientRect().bottom;
-          const box = faq.getBoundingClientRect();
-          const landing = end.getBoundingClientRect().top;
-          const lift = h - box.bottom;
-          const entering = hold > 0 && box.top > 0;
+          const sy = getScrollY();
+          const w = viewW,
+            h = viewH;
+          const hold = h - (casesBottom - sy);
+          const boxTop = faqTop - sy;
+          const boxBottom = faqBottom - sy;
+          const boxHeight = faqBottom - faqTop;
+          const landing = endTop - sy;
+          const lift = h - boxBottom;
+          const entering = hold > 0 && boxTop > 0;
           const leaving = lift > 0 && landing > 0;
           if (!cases.classList.contains("pinned") || (!entering && !leaving)) {
             reset();
             return;
           }
           active = true;
+          canvas.style.visibility = "visible";
           frame = requestAnimationFrame(draw);
-          const t = entering ? hold / (hold + box.top) : lift / (lift + landing);
+          const t = entering ? clamp(hold / Math.max(1, hold + boxTop)) : clamp(lift / Math.max(1, lift + landing));
           const position = entering ? t : t + 1;
-          if (position === previous && now - last < 30) return;
+          if (position === previous && now - last < 16) return;
           previous = position;
           last = now;
           const time = now * 0.001;
-          const isTouchOrNarrow = coarsePointer.matches || w <= 740;
-          const maxScale = isTouchOrNarrow ? 1.25 : 1.5;
-          const scale = Math.min(devicePixelRatio, maxScale, 1440 / w);
-          if (canvas.width !== Math.round(w * scale) || canvas.height !== Math.round(h * scale)) {
-            canvas.width = Math.round(w * scale);
-            canvas.height = Math.round(h * scale);
-          }
           // Reserve the section before fixing it so the browser can't clamp scrollY.
-          if (leaving) end.style.setProperty("--contact-height", destination.offsetHeight + "px");
+          if (leaving) {
+            if (!end.classList.contains("landing") || !markMeasuredForLanding) {
+              end.style.setProperty("--contact-height", contactH + "px");
+              end.classList.add("landing");
+              measureMark();
+            }
+          } else {
+            end.classList.remove("landing");
+            markMeasuredForLanding = false;
+          }
           cases.classList.toggle("folding", entering);
-          end.classList.toggle("landing", leaving);
           reel.inert = entering && t > 0.04;
           end.inert = leaving && t < 0.9;
           const stacked = w < 900 && (h >= w || h > 580);
           const read = entering ? ease(t, 0.76, 1) : 1 - ease(t, 0, 0.27);
           stage.inert = read < 0.75;
           faq.style.setProperty("--read", String(read));
-          faq.style.setProperty("--arrival", (entering ? -box.top + h * 0.56 * (1 - read) : lift) + "px");
+          faq.style.setProperty("--arrival", (entering ? -boxTop + h * 0.56 * (1 - read) : lift) + "px");
           faq.style.setProperty("--distance", String(entering ? 0.88 + 0.12 * read : 0.34 + 0.66 * read));
           if (entering) {
             cases.style.setProperty("--hide-labels", String(1 - ease(t, 0, 0.12)));
@@ -116,14 +174,15 @@ export function Ascent({ model }: { model: string }) {
 
           // Reverse the same camera path as the two entries. The last pose
           // matches the contact canvas, including its independent idle movement.
-          ctx.setTransform(scale, 0, 0, scale, 0, 0);
+          ctx.setTransform(canvasScale, 0, 0, canvasScale, 0, 0);
           ctx.clearRect(0, 0, w, h);
           ctx.globalAlpha = 1;
           const progress = 1 - range(t, 0, entering ? 0.53 : 0.61);
           const unit = Math.min(w * 0.8, h * 0.95) / 1120;
           // The graphite logo stays centred. Only the silver exit needs contact geometry.
-          const rect = entering ? box : mark.getBoundingClientRect();
-          const pose = contactPose(clamp((h - rect.top) / (h + rect.height)), time);
+          const rTop = entering ? boxTop : markTop;
+          const rHeight = entering ? boxHeight : markH;
+          const pose = contactPose(clamp((h - rTop) / (h + rHeight)), time);
           const yaw = entering ? 0.32 + 0.08 * Math.sin(time * 0.6) : pose.angle;
           const pitch = entering ? -0.18 : pose.pitch;
           const shine = entering ? 260 - 300 * t : pose.shine;
@@ -149,10 +208,7 @@ export function Ascent({ model }: { model: string }) {
               pitch,
               0,
               shine,
-              [
-                [0, 0, 0],
-                [0, 0, 0],
-              ],
+              zeroOffsets,
             );
             return;
           }
@@ -166,21 +222,26 @@ export function Ascent({ model }: { model: string }) {
           const angle = yaw + 2 * Math.PI * settle;
           const bank = pitch + 0.23 * Math.sin(Math.PI * settle);
           const spread = entering ? 8 * rise : pose.spread * settle;
-          const x = mix(w / 2, rect.left + rect.width / 2, settle);
-          const y = mix(h * (0.5 - 0.33 * rise), rect.top + rect.height * (0.5 + pose.bob), place);
-          const size = mix(unit * (1 - 0.28 * rise), Math.min(rect.width / 1120, rect.height / 825), place);
+          const x = mix(w / 2, markLeft + markW / 2, settle);
+          const y = mix(h * (0.5 - 0.33 * rise), markTop + markH * (0.5 + pose.bob), place);
+          const size = mix(unit * (1 - 0.28 * rise), Math.min(markW / 1120, markH / 825), place);
           ctx.translate(x, y);
           ctx.scale(size, size);
           if (!entering) ctx.globalAlpha = 1 - ease(t, 0.965, 0.998);
-          const project = ([x, y, z]: number[]) => {
-            const depth = z * Math.cos(angle) - x * Math.sin(angle);
-            return [
-              x * Math.cos(angle) + z * Math.sin(angle),
-              y * Math.cos(bank) - depth * Math.sin(bank),
-              y * Math.sin(bank) + depth * Math.cos(bank),
-            ];
+          const cosAngle = Math.cos(angle), sinAngle = Math.sin(angle);
+          const cosBank = Math.cos(bank), sinBank = Math.sin(bank);
+          const project = (pt: number[], out?: number[]) => {
+            const px = pt[0], py = pt[1], pz = pt[2];
+            const depth = pz * cosAngle - px * sinAngle;
+            const target = out ?? projOut;
+            target[0] = px * cosAngle + pz * sinAngle;
+            target[1] = py * cosBank - depth * sinBank;
+            target[2] = py * sinBank + depth * cosBank;
+            return target;
           };
-          for (const beam of Math.sin(angle) > 0 ? [1, 0] : [0, 1]) {
+          const order = sinAngle > 0 ? [1, 0] : [0, 1];
+          for (let i = 0; i < 2; i++) {
+            const beam = order[i];
             ctx.save();
             ctx.translate(beam ? spread : -spread, beam ? spread : -spread);
             paintBeam(beam, assembly, project, shine, entering);
@@ -191,25 +252,59 @@ export function Ascent({ model }: { model: string }) {
           if (!frame) frame = requestAnimationFrame(draw);
         };
         let keepAscent = false;
-        const resize = new ResizeObserver(() => {
+        let stickTimer = 0;
+        let lastStick = "";
+        const applyStickAndLayout = () => {
           const pinned = cases.classList.contains("pinned");
           if (pinned) keepAscent = true;
           root.classList.toggle("with-ascent", !prefersLiteEffects() && (pinned || keepAscent));
-          stage.style.setProperty("--stick", Math.min(0, innerHeight - stage.offsetHeight) + "px");
+          const stickVal = Math.min(0, window.innerHeight - stage.offsetHeight) + "px";
+          if (stickVal !== lastStick) {
+            lastStick = stickVal;
+            stage.style.setProperty("--stick", stickVal);
+          }
+          applyMeasureLayout();
+          previous = -1;
           request();
-        });
+        };
+        const onResize = () => {
+          const nextW = document.documentElement.clientWidth;
+          if (lastW > 0 && Math.abs(nextW - lastW) < 2 && canvas.width > 0) {
+            window.clearTimeout(stickTimer);
+            stickTimer = window.setTimeout(applyStickAndLayout, 260);
+            return;
+          }
+          window.clearTimeout(stickTimer);
+          applyStickAndLayout();
+        };
+        const onLayoutShift = () => {
+          window.clearTimeout(stickTimer);
+          applyStickAndLayout();
+        };
+        const resize = new ResizeObserver(onResize);
         resize.observe(cases);
         resize.observe(stage);
+        resize.observe(end);
+        resize.observe(destination);
+        window.addEventListener("resize", onResize, { passive: true });
+        window.addEventListener("load", onResize, { passive: true });
+        window.addEventListener("ascend:layout-shift", onLayoutShift);
         // Pin on the crossing frame, before the next section can show at either edge.
         const stop = subscribeScroll(() => {
           if (!frame) draw();
         });
         return () => {
           stop();
+          window.clearTimeout(stickTimer);
           resize.disconnect();
+          window.removeEventListener("resize", onResize);
+          window.removeEventListener("load", onResize);
+          window.removeEventListener("ascend:layout-shift", onLayoutShift);
           cancelAnimationFrame(frame);
+          canvas.width = canvas.height = 0;
           root.classList.remove("with-ascent");
           stage.style.removeProperty("--stick");
+          canvas.style.removeProperty("visibility");
           reset();
         };
       }),

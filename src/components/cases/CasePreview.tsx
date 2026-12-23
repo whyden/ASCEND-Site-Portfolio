@@ -9,7 +9,15 @@ import { siteHost, type CaseStudy } from "@/data/cases";
 const CARD_SIZES = "(min-width: 1100px) 31vw, (min-width: 700px) 47vw, 94vw";
 
 // The preview of a card: the first screen of the site on a computer, or the cover.
-export function CasePreview({ item, sizes = CARD_SIZES }: { item: CaseStudy; sizes?: string }) {
+export function CasePreview({
+  item,
+  sizes = CARD_SIZES,
+  eager = false,
+}: {
+  item: CaseStudy;
+  sizes?: string;
+  eager?: boolean;
+}) {
   if (item.shots) {
     return (
       <Image
@@ -18,6 +26,7 @@ export function CasePreview({ item, sizes = CARD_SIZES }: { item: CaseStudy; siz
         alt={`${item.brand}: первый экран сайта`}
         fill
         sizes={sizes}
+        loading={eager ? "eager" : undefined}
       />
     );
   }

@@ -8,7 +8,7 @@ import { workflow } from "@/data/content";
 import { createBeamPainter } from "@/lib/markPlates";
 import { createMarkInteraction } from "@/lib/markInteraction";
 import { parseMark } from "@/lib/mark3d.mjs";
-import { clamp, observeMotionMode, prefersLiteEffects, range, smooth, subscribeScroll } from "@/lib/motion";
+import { clamp, getScrollY, observeMotionMode, prefersLiteEffects, range, smooth, subscribeScroll } from "@/lib/motion";
 
 const { sin, cos, PI } = Math;
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -53,6 +53,9 @@ function renderer(
 ) {
   const dive = createDive(ctx, vertices, parts);
   const paintBeam = createBeamPainter(ctx, vertices, parts);
+  const diveOffsets: number[][] = [[0, 0, 0], [0, 0, 0]];
+  const beamOffsets: number[][] = [[0, 0], [0, 0]];
+  const projOut: number[] = [0, 0, 0];
   return (
     position: number,
     time: number,
@@ -83,6 +86,15 @@ function renderer(
       const idle = 1 - smooth(range(flight, 0, 0.32));
       const progress = range(flight, 0.02, 0.94);
       const { width, height } = ctx.canvas;
+      const mx = Number(mark.dataset.x ?? mark.offsetLeft);
+      const my = Number(mark.dataset.y ?? mark.offsetTop);
+      const mw = Number(mark.dataset.w ?? mark.offsetWidth);
+      const mh = Number(mark.dataset.h ?? mark.offsetHeight);
+      const bob = 7 * sin(time * 0.91);
+      diveOffsets[0][0] = -split * idle;
+      diveOffsets[0][1] = (split * 0.52 + bob) * idle;
+      diveOffsets[1][0] = split * idle;
+      diveOffsets[1][1] = -(split * 0.52 + bob) * idle;
       ctx.globalAlpha = 1 - smooth(range(flight, 0.87, 0.94));
       dive(
         {
@@ -91,39 +103,47 @@ function renderer(
           progress,
           transparentExit: true,
           graphite: true,
-          x: (mark.offsetLeft + mark.offsetWidth / 2) * ratio,
-          y: (mark.offsetTop + mark.offsetHeight / 2) * ratio,
-          unit: (mark.offsetWidth * ratio) / 1220,
+          x: (mx + mw / 2) * ratio,
+          y: (my + mh / 2) * ratio,
+          unit: (mw * ratio) / 1220,
         },
         yaw - 2 * PI,
         pitch,
         (-40 + 12 * sin(time * 0.82)) * idle,
         shine,
-        [-1, 1].map((sign) => [sign * split * idle, -sign * (split * 0.52 + 7 * sin(time * 0.91)) * idle, 0]),
+        diveOffsets,
       );
       return;
     }
-    const project = ([x, y, z]: number[]) => {
-      const side = x * cos(yaw) + z * sin(yaw);
-      const depth = z * cos(yaw) - x * sin(yaw);
-      const up = y * cos(pitch) - depth * sin(pitch);
-      const forward = y * sin(pitch) + depth * cos(pitch);
-      const perspective = 1 / (1 - (forward * (1 - launch)) / 2550);
-      return [
-        (side * cos(roll) - up * sin(roll)) * perspective,
-        (up * cos(roll) + side * sin(roll)) * perspective,
-        forward,
-      ];
+    const cosYaw = cos(yaw), sinYaw = sin(yaw);
+    const cosPitch = cos(pitch), sinPitch = sin(pitch);
+    const cosRoll = cos(roll), sinRoll = sin(roll);
+    const pFactor = (1 - launch) / 2550;
+    const project = (p: number[], out?: number[]) => {
+      const x = p[0], y = p[1], z = p[2];
+      const side = x * cosYaw + z * sinYaw;
+      const depth = z * cosYaw - x * sinYaw;
+      const up = y * cosPitch - depth * sinPitch;
+      const forward = y * sinPitch + depth * cosPitch;
+      const perspective = 1 / (1 - forward * pFactor);
+      const target = out ?? projOut;
+      target[0] = (side * cosRoll - up * sinRoll) * perspective;
+      target[1] = (up * cosRoll + side * sinRoll) * perspective;
+      target[2] = forward;
+      return target;
     };
-    const order = sin(yaw) > 0 ? [1, 0] : [0, 1];
-    const offsets = [-1, 1].map(sign => [
-      sign * split * cos(yaw),
-      sign * (split * 0.52 + 7 * sin(time * 0.91)) - launch * 40 + 12 * sin(time * 0.82),
-    ]);
-    control.fit(project, offsets);
-    for (const beam of order) {
+    const order = sinYaw > 0 ? [1, 0] : [0, 1];
+    const bob = split * 0.52 + 7 * sin(time * 0.91);
+    const lift = -launch * 40 + 12 * sin(time * 0.82);
+    beamOffsets[0][0] = -split * cosYaw;
+    beamOffsets[0][1] = -bob + lift;
+    beamOffsets[1][0] = split * cosYaw;
+    beamOffsets[1][1] = bob + lift;
+    control.fit(project, beamOffsets);
+    for (let i = 0; i < 2; i++) {
+      const beam = order[i];
       ctx.save();
-      ctx.translate(offsets[beam][0], offsets[beam][1]);
+      ctx.translate(beamOffsets[beam][0], beamOffsets[beam][1]);
       control.track(beam, project);
       paintBeam(beam, assembly, project, shine);
       ctx.restore();
@@ -154,11 +174,15 @@ export function Process({ model }: { model: string }) {
           previousFlight = 0,
           previousAssembly = -1;
         const sizeCanvas = () => {
-          const isTouchOrNarrow = coarsePointer.matches || canvas.clientWidth <= 740;
-          const maxScale = isTouchOrNarrow ? 1.25 : 1.5;
-          const scale = Math.min(maxScale, devicePixelRatio, 1440 / Math.max(1, canvas.clientWidth));
-          const width = Math.max(1, Math.round(canvas.clientWidth * scale));
-          const height = Math.max(1, Math.round(canvas.clientHeight * scale));
+          const cw = canvas.clientWidth;
+          const ch = canvas.clientHeight;
+          const isTouchOrNarrow = coarsePointer.matches || cw <= 740;
+          const isFlight = canvas.classList.contains("flight-canvas");
+          const maxScale = isFlight ? (isTouchOrNarrow ? 1.0 : 1.15) : isTouchOrNarrow ? 1.25 : 1.5;
+          const capW = isFlight ? 1280 : 1440;
+          const scale = Math.min(maxScale, devicePixelRatio, capW / Math.max(1, cw));
+          const width = Math.max(1, Math.round(cw * scale));
+          const height = Math.max(1, Math.round(ch * scale));
           if (canvas.width === width && canvas.height === height) return false;
           canvas.width = width;
           canvas.height = height;
@@ -170,7 +194,11 @@ export function Process({ model }: { model: string }) {
           last = -1,
           previous = -1,
           lastW = -1,
-          lastH = -1;
+          lastH = -1,
+          markW = 0,
+          markH = 0,
+          sectionTop = 0,
+          travel = 1;
         let track = route(false);
         const renderFrame = (now: number, force = false) => {
           if (section.classList.contains("in-cases")) {
@@ -187,7 +215,7 @@ export function Process({ model }: { model: string }) {
             position === previous &&
             flight === previousFlight &&
             previousAssembly === assembly &&
-            !control.active && now - last < 30
+            !control.active && now - last < 16
           )
             return;
           previousTurn = entryTurn;
@@ -197,8 +225,10 @@ export function Process({ model }: { model: string }) {
             sizeCanvas();
           }
           if (flight && (previousFlight === 0 || previous === -1)) {
-            canvas.style.setProperty("--canvas-x", -mark.offsetLeft + "px");
-            canvas.style.setProperty("--canvas-y", -mark.offsetTop + "px");
+            const mx = Number(mark.dataset.x ?? mark.offsetLeft);
+            const my = Number(mark.dataset.y ?? mark.offsetTop);
+            canvas.style.setProperty("--canvas-x", -mx + "px");
+            canvas.style.setProperty("--canvas-y", -my + "px");
           }
           previousFlight = flight;
           last = now;
@@ -234,15 +264,24 @@ export function Process({ model }: { model: string }) {
         };
         const sync = () => {
           if (still) return;
-          const travel = Math.max(1, section.offsetHeight - stage.offsetHeight);
-          const p = clamp(-section.getBoundingClientRect().top / travel) * stops;
+          const p = clamp((getScrollY() - sectionTop) / travel) * stops;
           const part = Math.floor(p);
-          const next = part + smooth(range(p - part, 0.12, 0.88));
+          const raw = range(p - part, 0.05, 0.95);
+          const next = part + raw * 0.35 + smooth(raw) * 0.65;
           if (next === position && stage.style.getPropertyValue("--route-x")) return;
+          if (visible && !still && !frame) frame = requestAnimationFrame(draw);
           position = next;
           const { x, y, pan, offset } = track.point(position);
+          const markX = (lastW * (x + pan)) / 100 - markW * 0.5;
+          const markY = (lastH * y) / 100 - markH * 0.5;
           stage.style.setProperty("--route-x", x + pan + "%");
           stage.style.setProperty("--route-y", y + "%");
+          stage.style.setProperty("--mark-x", `${markX.toFixed(1)}px`);
+          stage.style.setProperty("--mark-y", `${markY.toFixed(1)}px`);
+          mark.dataset.x = String(markX);
+          mark.dataset.y = String(markY);
+          mark.dataset.w = String(markW);
+          mark.dataset.h = String(markH);
           stage.style.setProperty("--pan", pan + "%");
           stage.style.setProperty("--rise", offset + "%");
           stage.style.setProperty("--start", String(1 - smooth(range(position, 0, 0.17))));
@@ -255,22 +294,42 @@ export function Process({ model }: { model: string }) {
             caption.style.transform = `translate3d(0, calc(-50% + ${clamp(distance, -1, 1) * 18}svh), 0)`;
           });
         };
-        const measure = () => {
-          const resized = sizeCanvas();
+        let resizeTimer = 0;
+        const applyMeasure = () => {
+          sectionTop = section.getBoundingClientRect().top + window.scrollY;
+          travel = Math.max(1, section.offsetHeight - stage.offsetHeight);
           const sw = stage.clientWidth;
           const sh = stage.clientHeight;
+          const resized = sizeCanvas();
           if (sw !== lastW || sh !== lastH) {
             lastW = sw;
             lastH = sh;
+            markW = mark.offsetWidth;
+            markH = mark.offsetHeight;
             track = route(sw <= sh);
             path.setAttribute("d", track.d);
             captionOpacity.fill(-1);
             stage.style.removeProperty("--route-x");
-            sync();
           }
+          sync();
           if (resized || still) {
             renderFrame(still ? 0 : performance.now(), true);
           }
+        };
+        const measure = () => {
+          sectionTop = section.getBoundingClientRect().top + window.scrollY;
+          travel = Math.max(1, section.offsetHeight - stage.offsetHeight);
+          const sw = stage.clientWidth;
+          const widthChanged = Math.abs(sw - lastW) >= 2 || lastW <= 0;
+          const isFlight = canvas.classList.contains("flight-canvas");
+          if (coarsePointer.matches && !widthChanged && canvas.width > 0 && !isFlight) {
+            sync();
+            window.clearTimeout(resizeTimer);
+            resizeTimer = window.setTimeout(applyMeasure, 180);
+            return;
+          }
+          window.clearTimeout(resizeTimer);
+          applyMeasure();
         };
         const observer = new IntersectionObserver(
           ([entry]) => {
@@ -286,6 +345,9 @@ export function Process({ model }: { model: string }) {
         observer.observe(stage);
         const resize = new ResizeObserver(measure);
         resize.observe(stage);
+        resize.observe(section);
+        window.addEventListener("resize", measure, { passive: true });
+        window.addEventListener("load", measure, { passive: true });
         measure();
         const stop = subscribeScroll(sync);
         const onProcessSync = () => renderFrame(still ? 0 : performance.now(), true);
@@ -296,13 +358,21 @@ export function Process({ model }: { model: string }) {
           section.removeEventListener("ascend:process-sync", onProcessSync);
           resize.disconnect();
           observer.disconnect();
+          window.removeEventListener("resize", measure);
+          window.removeEventListener("load", measure);
           cancelAnimationFrame(frame);
+          window.clearTimeout(resizeTimer);
+          canvas.width = canvas.height = 0;
           canvas.classList.remove("flight-canvas");
           canvas.style.removeProperty("--canvas-x");
           canvas.style.removeProperty("--canvas-y");
           for (const caption of captions) caption.removeAttribute("style");
-          for (const key of ["route-x", "route-y", "pan", "rise", "start"])
+          for (const key of ["route-x", "route-y", "mark-x", "mark-y", "pan", "rise", "start"])
             stage.style.removeProperty("--" + key);
+          delete mark.dataset.x;
+          delete mark.dataset.y;
+          delete mark.dataset.w;
+          delete mark.dataset.h;
         };
       }),
     [model],
@@ -311,18 +381,20 @@ export function Process({ model }: { model: string }) {
     <section ref={ref} id="process" className="production">
       <div className="production-stage">
         <DynamicBackground scene="process" />
-        <svg className="process-route" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-          <defs>
-            <linearGradient id="route-metal" x1="0" x2="1" y1="0" y2=".1">
-              <stop stopColor="#0b0b0b" />
-              <stop offset=".36" stopColor="#161616" />
-              <stop offset=".52" stopColor="#777" />
-              <stop offset=".68" stopColor="#1c1c1c" />
-              <stop offset="1" stopColor="#050505" />
-            </linearGradient>
-          </defs>
-          <path fill="none" stroke="url(#route-metal)" vectorEffect="non-scaling-stroke" />
-        </svg>
+        <div className="process-route-wrap" aria-hidden="true">
+          <svg className="process-route" viewBox="0 0 100 100" preserveAspectRatio="none">
+            <defs>
+              <linearGradient id="route-metal" x1="0" x2="1" y1="0" y2=".1">
+                <stop stopColor="#0b0b0b" />
+                <stop offset=".36" stopColor="#161616" />
+                <stop offset=".52" stopColor="#777" />
+                <stop offset=".68" stopColor="#1c1c1c" />
+                <stop offset="1" stopColor="#050505" />
+              </linearGradient>
+            </defs>
+            <path fill="none" stroke="url(#route-metal)" vectorEffect="non-scaling-stroke" />
+          </svg>
+        </div>
         <h2 className="journey-title">{workflow.title}</h2>
         <div className="process-mark" aria-hidden="true">
           <canvas />

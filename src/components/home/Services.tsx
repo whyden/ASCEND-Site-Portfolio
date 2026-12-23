@@ -18,20 +18,20 @@ function Site() {
     <>
       <div className="device-browser">
         <div><i/><i/><i/><span>{siteHost(item.url)}</span></div>
-        <div className="device-shot"><CasePreview item={item} sizes="55vw" /></div>
+        <div className="device-shot"><CasePreview item={item} sizes="55vw" eager /></div>
         <Chassis />
       </div>
       {item.shots?.phone && <div className="device-phone">
         <Chassis keys />
         <div className="phone-display">
-          <Image src={withBase(item.shots.phone)} fill alt="" sizes="(max-width: 899px) 25vw, 18vw" />
+          <Image src={withBase(item.shots.phone)} fill alt="" sizes="(max-width: 899px) 25vw, 18vw" loading="eager" />
         </div>
       </div>}
     </>
   );
 }
 
-const devices = [<Site key="site"/>,<DemoCalc key="calc"/>,<DemoBot key="bot"/>];
+const staticDevices = [<Site key="site"/>,<DemoCalc key="calc"/>];
 
 export function Services() {
   const {items} = services;
@@ -46,7 +46,9 @@ export function Services() {
             <div className="orbit-lines"><i/><i/><i/></div>
             {items.map((item,i) => (
               <div key={item.id} data-slide={i} className={`device-layer ${i===active?"current":""}`}>
-                <div className={`device device-${item.id} tone-dark`}>{devices[i]}</div>
+                <div className={`device device-${item.id} tone-dark`}>
+                  {i === 2 ? <DemoBot active={active === 2} /> : staticDevices[i]}
+                </div>
               </div>
             ))}
           </div>

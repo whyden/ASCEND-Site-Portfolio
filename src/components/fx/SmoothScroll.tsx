@@ -6,12 +6,14 @@ import { flushScroll, observeMotionMode, prefersLiteEffects } from "@/lib/motion
 import { advanceScroll, setLenis } from "@/lib/scroll";
 import { FINE_POINTER_QUERY } from "@/lib/effects";
 
-const HERO_LERP = .1;
+const DESKTOP_LERP = 0.07;
+const TOUCH_LERP = 0.065;
+const MAX_TOUCH_DELTA = 180;
 
 export function SmoothScroll() {
   useEffect(() => observeMotionMode(() => {
-    // Let the compositor handle swipes and momentum, including interruption.
-    if (prefersLiteEffects() || !matchMedia(FINE_POINTER_QUERY).matches) return;
+    if (prefersLiteEffects()) return;
+    const isTouch = !matchMedia(FINE_POINTER_QUERY).matches;
     let disposed = false;
     let frame = 0;
     const tick = (now: number) => {
@@ -25,15 +27,25 @@ export function SmoothScroll() {
     void import("lenis").then(({ default: Lenis }) => {
       if (disposed) return;
       instance = new Lenis({
-        lerp: HERO_LERP,
-        syncTouch: false,
-        prevent: node => node.tagName === "DIALOG",
+        lerp: isTouch ? TOUCH_LERP : DESKTOP_LERP,
+        wheelMultiplier: 0.9,
+        smoothWheel: true,
+        syncTouch: isTouch,
+        syncTouchLerp: TOUCH_LERP,
+        touchInertiaExponent: 1.62,
+        touchMultiplier: 1.35,
+        prevent: node =>
+          node.tagName === "DIALOG" ||
+          node.tagName === "INPUT" ||
+          !!node.closest("dialog, .case-track"),
         virtualScroll(data) {
           if ("touches" in data.event && data.event.touches.length > 1) return false;
-          if (data.event.type !== "wheel" || data.event.ctrlKey) return true;
-          const abs = Math.abs(data.deltaY);
-          const scale = 0.72 + 0.85 * Math.min(1, abs / 260);
-          data.deltaY *= scale;
+          if (data.event.ctrlKey) return false;
+          if (isTouch && Math.abs(data.deltaY) > MAX_TOUCH_DELTA) {
+            data.deltaY =
+              Math.sign(data.deltaY) *
+              (MAX_TOUCH_DELTA + (Math.abs(data.deltaY) - MAX_TOUCH_DELTA) * 0.5);
+          }
           return true;
         },
       });

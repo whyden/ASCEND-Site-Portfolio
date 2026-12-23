@@ -121,7 +121,7 @@ export function Intro({ model, rotationRef }: IntroProps) {
       void fontsPromise.then(() => addWeight(0.2));
 
       const desktop = matchMedia(FINE_POINTER_QUERY).matches;
-      const lenisPromise = desktop ? import("lenis").catch(() => {}) : Promise.resolve();
+      const lenisPromise = !prefersLiteEffects() ? import("lenis").catch(() => {}) : Promise.resolve();
       void lenisPromise.then(() => addWeight(0.15));
 
       // Avoid decoding the whole portfolio while the phone is drawing the intro.

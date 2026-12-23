@@ -48,6 +48,10 @@
 
 html {
   background: var(--black);
+  -webkit-tap-highlight-color: transparent;
+}
+html, body, a, button {
+  -webkit-tap-highlight-color: transparent;
 }
 html:has(.hero-scene) {
   overscroll-behavior-y: none;
@@ -55,48 +59,56 @@ html:has(.hero-scene) {
 html[data-intro="play"] {
   overflow: hidden;
 }
-.scroll-rail {
+.scroll-rail-wrap {
   display: none;
 }
 @media (hover: hover) and (pointer: fine) and (forced-colors: none) {
   html[data-rail] { scrollbar-width: none; }
   html[data-rail]::-webkit-scrollbar { display: none; }
-  html[data-rail] .scroll-rail:not([hidden]) {
+  html[data-rail] .scroll-rail-wrap {
     --rail-top: var(--corner);
+    contain: layout style;
     display: block;
     position: fixed;
     z-index: 98;
     top: var(--rail-top);
     right: 0;
-    margin: 0;
     width: 18px;
     height: calc(100dvh - var(--rail-top));
+    pointer-events: none;
+    background: linear-gradient(#88888859 0 0) center / 2px 100% no-repeat;
+    transition: transform .75s var(--ease-rise), opacity .55s ease;
+  }
+  html[data-rail] .scroll-rail:not([hidden]) {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    width: 100%;
+    height: 100%;
     writing-mode: vertical-lr;
     direction: ltr;
     appearance: none;
     cursor: pointer;
-    background: linear-gradient(#88888859 0 0) center / 2px 100% no-repeat;
-    transition: transform .75s var(--ease-rise), opacity .55s ease;
+    pointer-events: auto;
+    opacity: 0;
   }
-  .scroll-rail::-webkit-slider-thumb {
-    appearance: none;
+  .scroll-rail-thumb:not([hidden]) {
+    display: block;
+    position: absolute;
+    top: 0;
+    left: 50%;
+    translate: -50% 0;
     width: 5px;
     height: 53px;
     border-radius: 6px;
     background: linear-gradient(#ededed, #777);
     box-shadow: 0 0 0 1px #0005;
+    pointer-events: none;
+    will-change: transform;
     transition: width .2s ease;
   }
-  .scroll-rail::-moz-range-thumb {
-    width: 5px;
-    height: 53px;
-    border-radius: 6px;
-    border: 1px solid #0005;
-    background: linear-gradient(#ededed, #777);
-  }
-  .scroll-rail:is(:hover,:active)::-webkit-slider-thumb { width: 8px; }
-  .scroll-rail:is(:hover,:active)::-moz-range-thumb { width: 8px; }
-  html[data-intro="play"] .scroll-rail, html[style*="overflow: hidden"] .scroll-rail {
+  .scroll-rail-wrap:has(.scroll-rail:is(:hover,:active)) .scroll-rail-thumb { width: 8px; }
+  html[data-intro="play"] .scroll-rail-wrap, html[style*="overflow: hidden"] .scroll-rail-wrap {
     transform: translateX(110%);
     opacity: 0;
     visibility: hidden;
@@ -111,6 +123,10 @@ body {
 }
 button {
   cursor: pointer;
+}
+.corner-menu, .scroll-hint, .reel-controls, .exhibits button {
+  -webkit-user-select: none;
+  user-select: none;
 }
 :focus-visible {
   outline: 2px solid currentColor;
@@ -380,7 +396,7 @@ main > section.sheet {
 @media (min-width: 741px) {
   :root { --corner: clamp(74px, 7vw, 108px); }
 }
-.scroll-rail, .corner-menu[aria-controls="navigation"] {
+.scroll-rail-wrap, .corner-menu[aria-controls="navigation"] {
   --menu-reveal: clamp(0, (var(--open, 1) - .55) / .45, 1);
 }
 .corner-menu {
@@ -670,6 +686,7 @@ html[data-intro="play"] .corner-menu {
 .scroll-hint button:hover { color: white; }
 @media (prefers-reduced-motion: no-preference) {
   .scroll-hint svg { animation: hint-arrow 1.9s ease-in-out infinite; }
+  .hero-stage:not(.at-start) .scroll-hint svg { animation-play-state: paused; }
   @keyframes hint-arrow {
     0%, 100% { transform: translateY(-2px); opacity: .65; }
     50% { transform: translateY(5px); opacity: 1; }
@@ -788,6 +805,7 @@ html[data-intro="play"] .hero-stage:not(.at-start) :is(.hero-body, .smoke) { vis
   display: flex;
   align-items: center;
   padding-top: 6svh;
+  will-change: transform;
 }
 .hero-lockup {
   --word-width: min(42.4vw, 615px);
@@ -875,6 +893,7 @@ html[data-effects="full"] .hero-stage:not(.show-actions) :is(.hero-word, .hero-s
 }
 .st-title {
   transform: perspective(900px) translateZ(var(--title-depth, 0px));
+  will-change: transform;
   max-width: 17em;
   font: 300 clamp(32px, 4.6vw, 80px) / 1.06 var(--display);
   letter-spacing: -0.015em;
@@ -887,6 +906,7 @@ html[data-effects="full"] .hero-stage:not(.show-actions) :is(.hero-word, .hero-s
   color: #3d3d3b;
   opacity: min(var(--k), clamp(0, (0.83 - var(--s)) * 5, 1));
   transform: translateY(calc((1 - var(--k)) * 24px));
+  will-change: transform, opacity;
 }
 @media (max-width: 699px) {
   .st-title {
@@ -895,6 +915,20 @@ html[data-effects="full"] .hero-stage:not(.show-actions) :is(.hero-word, .hero-s
   }
   .st-sub {
     font-size: 17px;
+  }
+}
+
+@media (pointer: coarse) {
+  .hero-scene { height: 480svh; }
+  .corner-menu {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: linear-gradient(145deg, #2b2b2be0, #080808ed 80%);
+  }
+  .sc-lead,
+  .sc-chat-lead {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 }
 
@@ -1053,6 +1087,8 @@ html[data-effects="full"] .hero-stage:not(.show-actions) :is(.hero-word, .hero-s
   height: 6px;
   border-radius: 50%;
   background: var(--fog);
+}
+.sc-typing.is-on i {
   animation: typing-dot 1.1s ease-in-out infinite;
 }
 .sc-typing i:nth-child(2) {
@@ -2018,27 +2054,35 @@ input[type="range"]:where(:not(.scroll-rail))::-moz-range-thumb {
   text-align: left;
   font: 400 clamp(20px, 1.8vw, 27px) / 1.25 var(--display);
 }
+.faq {
+  contain: layout style;
+}
 .faq-arrow {
   flex: none;
   width: 18px;
   height: 18px;
   transform: rotate(180deg);
-  transition: transform 0.6s var(--ease-rise);
+  transition: transform 0.38s var(--ease-rise);
 }
 .is-open .faq-arrow {
   transform: none;
 }
 
 .faq-a {
-  display: grid;
-  grid-template-rows: 0fr;
-  transition: grid-template-rows 0.6s var(--ease-rise);
-}
-.is-open .faq-a {
-  grid-template-rows: 1fr;
+  height: 0;
+  overflow: hidden;
+  transition: height 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: height;
 }
 .faq-a > div {
-  overflow: hidden;
+  opacity: 0;
+  transform: translate3d(0, -4px, 0);
+  transition: opacity 0.24s ease, transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.is-open .faq-a > div {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  transition-delay: 0.05s;
 }
 .faq-a p {
   padding: 0 clamp(12px, 1.4vw, 24px) 26px;
@@ -2262,6 +2306,7 @@ html[data-effects="lite"] .hero-actions .btn { animation: none; }
   position: absolute; width: 86%; height: 58%; left: -16%; top: -9%;
   fill: none; stroke: currentColor;
   mask-image: linear-gradient(100deg, #000 15%, transparent 93%);
+  will-change: transform;
 }
 .ambient svg + svg { rotate: 180deg; inset: auto -16% -9% auto; }
 .ambient-statement { opacity: .11; }

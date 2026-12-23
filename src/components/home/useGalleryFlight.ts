@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, type RefObject } from "react";
-import { observeMotionMode, prefersLiteEffects, range, smooth, subscribeScroll } from "@/lib/motion";
+import { clamp, getScrollY, observeMotionMode, prefersLiteEffects, range, smooth, subscribeScroll } from "@/lib/motion";
 
 // Keep both section anchors in document flow. Only their inner stages meet.
 export function useGalleryFlight(ref: RefObject<HTMLElement | null>) {
@@ -35,9 +35,38 @@ export function useGalleryFlight(ref: RefObject<HTMLElement | null>) {
           film.style.removeProperty("--film-out");
           film.style.removeProperty("--flight");
         };
+        const coarsePointer = window.matchMedia("(pointer: coarse)");
+        let galleryTop = 0, filmBottom = 0, originBase = 0, viewH = window.innerHeight, lastViewW = 0, resizeTimer = 0;
+        const applyMeasure = () => {
+          const sy = window.scrollY;
+          lastViewW = window.innerWidth;
+          viewH = window.innerHeight;
+          galleryTop = gallery.getBoundingClientRect().top + sy;
+          filmBottom = film.getBoundingClientRect().bottom + sy;
+          originBase = source.offsetHeight / 2 - deck.offsetTop - deck.offsetHeight / 2;
+        };
+        const measure = () => {
+          const sy = window.scrollY;
+          const vw = window.innerWidth;
+          galleryTop = gallery.getBoundingClientRect().top + sy;
+          filmBottom = film.getBoundingClientRect().bottom + sy;
+          originBase = source.offsetHeight / 2 - deck.offsetTop - deck.offsetHeight / 2;
+          if (coarsePointer.matches && lastViewW > 0 && Math.abs(vw - lastViewW) < 2) {
+            window.clearTimeout(resizeTimer);
+            resizeTimer = window.setTimeout(() => {
+              applyMeasure();
+              sync();
+            }, 180);
+            return;
+          }
+          window.clearTimeout(resizeTimer);
+          applyMeasure();
+        };
+        applyMeasure();
         const sync = () => {
-          const top = gallery.getBoundingClientRect().top;
-          const hold = innerHeight - film.getBoundingClientRect().bottom;
+          const sy = getScrollY();
+          const top = galleryTop - sy;
+          const hold = viewH - (filmBottom - sy);
           const pinned = gallery.classList.contains("pinned");
           if (!pinned || hold <= 0) {
             const wasInCases = film.classList.contains("in-cases");
@@ -53,10 +82,9 @@ export function useGalleryFlight(ref: RefObject<HTMLElement | null>) {
             if (entered) film.dispatchEvent(new Event("ascend:process-sync"));
             return;
           }
-          const t = hold / (hold + top);
+          const t = clamp(hold / Math.max(1, hold + top));
           const ease = (a: number, b: number) => smooth(range(t, a, b));
           const fold = 1 - ease(0.62, 0.98);
-          const origin = source.offsetHeight / 2 - deck.offsetTop - deck.offsetHeight / 2;
           if (t >= 0.88) {
             const entered = !film.classList.contains("in-cases");
             film.classList.add("in-cases");
@@ -79,20 +107,31 @@ export function useGalleryFlight(ref: RefObject<HTMLElement | null>) {
           stage.inert = t < 0.96;
           stage.style.setProperty("--night", String(ease(0.14, 0.46)));
           stage.style.setProperty("--labels", String(ease(0.82, 1)));
-          stage.style.setProperty("--origin", origin * fold + "px");
+          stage.style.setProperty("--origin", originBase * fold + "px");
           stage.style.setProperty("--zoom", String(0.12 + 0.88 * ease(0.47, 0.99)));
           stage.style.setProperty("--fold", String(fold));
           stage.style.setProperty("--wings", String(ease(0.74, 0.97)));
           stage.style.setProperty("--centre", String(ease(0.48, 0.8)));
           stage.style.setProperty("--shine", String(ease(0.68, 1)));
         };
-        const resize = new ResizeObserver(sync);
+        const onMeasure = () => {
+          measure();
+          sync();
+        };
+        const resize = new ResizeObserver(onMeasure);
         resize.observe(stage);
         resize.observe(source);
+        resize.observe(gallery);
+        resize.observe(film);
+        window.addEventListener("resize", onMeasure, { passive: true });
+        window.addEventListener("load", onMeasure, { passive: true });
         const stop = subscribeScroll(sync);
         return () => {
           stop();
+          window.clearTimeout(resizeTimer);
           resize.disconnect();
+          window.removeEventListener("resize", onMeasure);
+          window.removeEventListener("load", onMeasure);
           film.classList.remove("in-cases");
           clearStage();
         };

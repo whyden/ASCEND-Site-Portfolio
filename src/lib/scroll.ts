@@ -1,6 +1,6 @@
 // One shared smooth scroll instance, used by links and dialogs.
 import type Lenis from "lenis";
-import { prefersReducedMotion } from "./motion";
+import { prefersReducedMotion, snapScrollY } from "./motion";
 
 let instance: Lenis | null = null;
 let lastFrame = -1;
@@ -43,12 +43,18 @@ export const refreshScroll = () => instance?.resize();
 export function seekScroll(top: number) {
   if (locks || window.__ascendIntro === "play") return;
   if (instance) instance.scrollTo(top, { immediate: true });
-  else window.scrollTo(0, top);
+  else {
+    window.scrollTo(0, top);
+    snapScrollY();
+  }
 }
 
 export function scrollToTop() {
   if (instance) instance.scrollTo(0, { immediate: true, force: true });
-  else window.scrollTo(0, 0);
+  else {
+    window.scrollTo(0, 0);
+    snapScrollY();
+  }
 }
 
 // Smooth way back to the top of the page, for the logo in the header.

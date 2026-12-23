@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { clamp, observeMotionMode, prefersLiteEffects, subscribeScroll } from "@/lib/motion";
+import { clamp, getScrollY, observeMotionMode, prefersLiteEffects, subscribeScroll } from "@/lib/motion";
 import { paintFace, parseMark } from "@/lib/mark3d.mjs";
 import { createMarkInteraction } from "@/lib/markInteraction";
 
@@ -30,30 +30,49 @@ export function contactPose(p: number, time: number) {
 function logo(source: string, context: CanvasRenderingContext2D) {
   const { vertices, parts } = parseMark(source);
   const control = createMarkInteraction(context, vertices, parts);
+  const partPts = parts.map(faces => faces.map(face => face.map(() => [0, 0, 0])));
+  const projPool = vertices.map(() => [0, 0, 0]);
+  const offsets: number[][] = [[0, 0], [0, 0]];
   const paint: Draw = (ctx, w, h, p, time) => {
     const pose = contactPose(p, time);
     const { spread, bob, shine } = pose;
     const pointer = control.begin(!ctx.canvas.closest(".landing"));
     const angle = pose.angle + pointer.yaw;
     const pitch = pose.pitch + pointer.pitch;
-    const project = ([x, y, z]: number[]) => {
-      const d = z * cos(angle) - x * sin(angle);
-      return [
-        x * cos(angle) + z * sin(angle),
-        y * cos(pitch) - d * sin(pitch),
-        y * sin(pitch) + d * cos(pitch),
-      ];
+    const cosAngle = cos(angle), sinAngle = sin(angle);
+    const cosPitch = cos(pitch), sinPitch = sin(pitch);
+    const project = (pt: number[], out?: number[]) => {
+      const x = pt[0], y = pt[1], z = pt[2];
+      const d = z * cosAngle - x * sinAngle;
+      const target = out ?? projPool[0];
+      target[0] = x * cosAngle + z * sinAngle;
+      target[1] = y * cosPitch - d * sinPitch;
+      target[2] = y * sinPitch + d * cosPitch;
+      return target;
     };
     const size = Math.min(w / 1120, h / 825);
     ctx.translate(w * 0.5, h * (0.5 + bob));
     ctx.scale(size, size);
-    control.fit(project, [[-spread, -spread], [spread, spread]]);
-    for (const beam of sin(angle) > 0 ? [1, 0] : [0, 1]) {
+    offsets[0][0] = -spread;
+    offsets[0][1] = -spread;
+    offsets[1][0] = spread;
+    offsets[1][1] = spread;
+    control.fit(project, offsets);
+    const seamWidth = 0.75 / ctx.getTransform().a;
+    for (let id = 0; id < vertices.length; id++) project(vertices[id], projPool[id]);
+    const order = sinAngle > 0 ? [1, 0] : [0, 1];
+    for (let b = 0; b < 2; b++) {
+      const beam = order[b];
       ctx.save();
-      ctx.translate(beam ? spread : -spread, beam ? spread : -spread);
+      ctx.translate(offsets[beam][0], offsets[beam][1]);
       control.track(beam, project);
-      for (const [i, face] of parts[beam].entries()) {
-        paintFace(ctx, face.map(index => project(vertices[index])), i, shine);
+      const faces = parts[beam];
+      const fPts = partPts[beam];
+      for (let i = 0; i < faces.length; i++) {
+        const face = faces[i];
+        const pts = fPts[i];
+        for (let k = 0; k < face.length; k++) pts[k] = projPool[face[k]];
+        paintFace(ctx, pts, i, shine, false, seamWidth);
       }
       ctx.restore();
     }
@@ -63,6 +82,20 @@ function logo(source: string, context: CanvasRenderingContext2D) {
 
 // A single edge separates the two planes. Its fine reflection lines fan out
 // with the scroll position, then contract back into the next surface.
+const edgeGradients = new WeakMap<CanvasRenderingContext2D, { width: number; shine: CanvasGradient }>();
+function getEdgeShine(ctx: CanvasRenderingContext2D, width: number) {
+  let cached = edgeGradients.get(ctx);
+  if (!cached || cached.width !== width) {
+    const shine = ctx.createLinearGradient(-width * 0.26, 0, width * 0.26, 0);
+    shine.addColorStop(0, "#fff0");
+    shine.addColorStop(0.5, "#fff");
+    shine.addColorStop(1, "#fff0");
+    cached = { width, shine };
+    edgeGradients.set(ctx, cached);
+  }
+  return cached.shine;
+}
+
 function edge(reverse: boolean): Draw {
   return (ctx, w, h, p, _time, compact = false) => {
     const bend = sin(p * PI);
@@ -98,12 +131,10 @@ function edge(reverse: boolean): Draw {
       ctx.stroke();
     }
     const x = w * (reverse ? 1 - p : p);
-    const shine = ctx.createLinearGradient(x - w * 0.26, 0, x + w * 0.26, 0);
-    shine.addColorStop(0, "#fff0");
-    shine.addColorStop(0.5, "#fff");
-    shine.addColorStop(1, "#fff0");
+    const shine = getEdgeShine(ctx, w);
     curve(0);
     ctx.save();
+    ctx.translate(x, 0);
     ctx.strokeStyle = shine;
     ctx.globalAlpha = 0.25;
     ctx.lineWidth = 6;
@@ -131,15 +162,40 @@ export function Silver({
         const coarsePointer = window.matchMedia("(pointer: coarse)");
         let visible = false,
           frame = 0,
-          last = -Infinity;
-        const draw = (now: number) => {
-          frame = 0;
-          if (!visible) return;
-          if (!divider && !still) frame = requestAnimationFrame(draw);
-          if (frame && !control?.active && now - last < 30) return;
-          last = now;
-          const { top, width, height } = canvas.getBoundingClientRect();
-          if (!width || !height) return;
+          last = -Infinity,
+          cachedW = 0,
+          cachedH = 0,
+          lastW = 0,
+          canvasTop = 0,
+          viewH = window.innerHeight;
+        let resizeTimer = 0;
+        const applyMeasure = () => {
+          const nextW = canvas.clientWidth;
+          canvasTop = canvas.getBoundingClientRect().top + window.scrollY;
+          lastW = nextW;
+          cachedW = nextW;
+          cachedH = canvas.clientHeight;
+          viewH = window.innerHeight;
+        };
+        const measure = () => {
+          const nextW = canvas.clientWidth;
+          canvasTop = canvas.getBoundingClientRect().top + window.scrollY;
+          if (coarsePointer.matches && lastW > 0 && Math.abs(nextW - lastW) < 2 && canvas.width > 0) {
+            window.clearTimeout(resizeTimer);
+            resizeTimer = window.setTimeout(() => {
+              applyMeasure();
+              if (visible) request();
+            }, 180);
+            return;
+          }
+          window.clearTimeout(resizeTimer);
+          applyMeasure();
+        };
+        measure();
+        const sizeCanvas = () => {
+          const width = cachedW || canvas.clientWidth;
+          const height = cachedH || canvas.clientHeight;
+          if (!width || !height) return null;
           const isTouchOrNarrow = coarsePointer.matches || width <= 740;
           const maxDpr = isTouchOrNarrow ? 1.25 : 1.5;
           const dpr = Math.min(maxDpr, window.devicePixelRatio, 1440 / width);
@@ -149,16 +205,39 @@ export function Silver({
             canvas.width = w;
             canvas.height = h;
           }
-          const p = still ? 0.5 : clamp((innerHeight - top) / (innerHeight + height));
+          return { width, height, dpr, isTouchOrNarrow };
+        };
+        const paintNow = (now: number) => {
+          const size = sizeCanvas();
+          if (!size) return;
+          const { width, height, dpr, isTouchOrNarrow } = size;
+          const top = canvasTop - getScrollY();
+          const p = still ? 0.5 : clamp((viewH - top) / (viewH + height));
           ctx.save();
           ctx.scale(dpr, dpr);
           ctx.clearRect(0, 0, width, height);
           paint(ctx, width, height, p, still ? 0 : now * 0.001, isTouchOrNarrow);
           ctx.restore();
         };
-        const request = () => {
-          if (visible && !frame) frame = requestAnimationFrame(draw);
+        const draw = (now: number) => {
+          frame = 0;
+          if (!visible) return;
+          if (!divider && !still) frame = requestAnimationFrame(draw);
+          if (frame && !control?.active && now - last < 16) return;
+          last = now;
+          paintNow(now);
         };
+        const request = () => {
+          if (!visible) return;
+          if (divider) paintNow(performance.now());
+          else if (!frame) frame = requestAnimationFrame(draw);
+        };
+        const onResize = () => {
+          measure();
+          if (visible) request();
+        };
+        const sizeObserver = new ResizeObserver(onResize);
+        sizeObserver.observe(canvas);
         const observer = new IntersectionObserver(
           ([entry]) => {
             visible = entry.isIntersecting;
@@ -168,13 +247,20 @@ export function Silver({
         );
         observer.observe(canvas);
         const stopScroll = divider && !still ? subscribeScroll(request) : null;
-        window.addEventListener("resize", request);
+        window.addEventListener("resize", onResize, { passive: true });
+        window.addEventListener("load", onResize, { passive: true });
+        window.addEventListener("ascend:layout-shift", onResize);
         return () => {
           control?.dispose();
+          sizeObserver.disconnect();
           observer.disconnect();
-          window.removeEventListener("resize", request);
+          window.removeEventListener("resize", onResize);
+          window.removeEventListener("load", onResize);
+          window.removeEventListener("ascend:layout-shift", onResize);
           stopScroll?.();
+          window.clearTimeout(resizeTimer);
           cancelAnimationFrame(frame);
+          canvas.width = canvas.height = 0;
         };
       }),
     [model, divider],

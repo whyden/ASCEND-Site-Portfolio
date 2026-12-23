@@ -3,11 +3,29 @@ import { range, smooth } from "./motion";
 
 type Point = number[];
 
-function outline(points: Point[]) {
-  const path = new Path2D();
-  for (const [x, y] of points) path.lineTo(x, -y);
-  path.closePath();
-  return path;
+const LIGHT_ALPHA = Array.from({ length: 129 }, (_, i) => `rgba(242,242,242,${+(i / 128).toFixed(3)})`);
+const tunnelWalls = new WeakMap<CanvasRenderingContext2D, CanvasGradient>();
+const depthLayers = [0.18, 0.42, 0.66, 0.88];
+
+function getWallGradient(ctx: CanvasRenderingContext2D) {
+  let wall = tunnelWalls.get(ctx);
+  if (!wall) {
+    wall = ctx.createLinearGradient(-1, -1, 1, 1);
+    wall.addColorStop(0, "#eeeeee");
+    wall.addColorStop(0.22, "#464646");
+    wall.addColorStop(0.48, "#191919");
+    wall.addColorStop(0.77, "#6e6e6e");
+    wall.addColorStop(1, "#fafafa");
+    tunnelWalls.set(ctx, wall);
+  }
+  return wall;
+}
+
+function tracePoly(ctx: CanvasRenderingContext2D, pts: Point[]) {
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], -pts[0][1]);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], -pts[i][1]);
+  ctx.closePath();
 }
 
 export type Flight = {
@@ -36,6 +54,17 @@ export function createDive(
   parts.forEach((faces, beam) => {
     for (const face of faces) for (const id of face) beamByVertex[id] = beam;
   });
+
+  // Pre-allocated scratch buffers so dive frames never allocate arrays.
+  const projected: Point[] = vertices.map(() => [0, 0, 0]);
+  const partPts: Point[][][] = parts.map(faces => faces.map(face => face.map(() => [0, 0, 0])));
+  const lipPts: Point[] = front.map(() => [0, 0, 0]);
+  const ringPts: Point[] = front.map(() => [0, 0, 0]);
+  const insetBase = front.map(([x, y]) => [
+    center[0] + (x - center[0]) * 0.91,
+    center[1] + (y - center[1]) * 0.91,
+  ]);
+
   return (view: Flight, yawStart: number, pitchStart: number, lift: number, reflection: number, offsets: Point[]) => {
     const { progress, unit } = view;
     const aim = smooth(range(progress, 0, 0.62));
@@ -43,6 +72,10 @@ export function createDive(
     const arc = Math.sin(Math.PI * aim);
     const yaw = yawStart * (1 - straighten) - 0.26 * arc;
     const pitch = pitchStart * (1 - straighten) - 0.17 * arc;
+    const cosYaw = Math.cos(yaw), sinYaw = Math.sin(yaw);
+    const cosPitch = Math.cos(pitch), sinPitch = Math.sin(pitch);
+    const cx = center[0] * aim, cy = center[1] * aim, cz = center[2] * aim;
+
     ctx.translate(
       view.x + (view.width / 2 - view.x) * aim,
       view.y + (view.height / 2 - view.y) * aim + lift * unit,
@@ -57,62 +90,76 @@ export function createDive(
     const travel = smooth(range(progress, 0.55, 1));
     const cover = Math.hypot(view.width, view.height) / (unit * 120);
     const distance = 1 / zoom - travel * (0.1 + depth / focal - 1 / cover);
-    function project([x, y, z]: Point) {
-      x -= center[0] * aim;
-      y -= center[1] * aim;
-      z -= center[2] * aim;
-      const side = x * Math.cos(yaw) + z * Math.sin(yaw);
-      const back = z * Math.cos(yaw) - x * Math.sin(yaw);
-      const up = y * Math.cos(pitch) - back * Math.sin(pitch);
-      const toward = y * Math.sin(pitch) + back * Math.cos(pitch);
-      const perspective = Math.max(0.012, distance - toward * aim / focal);
-      return [side / perspective, up / perspective, toward];
-    }
+    const invFocal = aim / focal;
 
-    const projected = vertices.map(([x, y, z], id) => {
-      const [dx, dy, dz] = offsets[beamByVertex[id]];
-      return project([x + dx, y + dy, z + dz]);
-    });
+    const projectInto = (x: number, y: number, z: number, out: Point) => {
+      x -= cx;
+      y -= cy;
+      z -= cz;
+      const side = x * cosYaw + z * sinYaw;
+      const back = z * cosYaw - x * sinYaw;
+      const up = y * cosPitch - back * sinPitch;
+      const toward = y * sinPitch + back * cosPitch;
+      const perspective = Math.max(0.012, distance - toward * invFocal);
+      out[0] = side / perspective;
+      out[1] = up / perspective;
+      out[2] = toward;
+    };
+
+    for (let id = 0; id < vertices.length; id++) {
+      const v = vertices[id];
+      const off = offsets[beamByVertex[id]];
+      projectInto(v[0] + off[0], v[1] + off[1], v[2] + off[2], projected[id]);
+    }
     const shine = reflection - 550 * smooth(range(progress, 0.04, 0.52));
-    for (const faces of parts) {
-      for (const [index, face] of faces.entries()) {
-        paintFace(ctx, face.map(id => projected[id]), index, shine, view.graphite);
+    const seamWidth = 0.75 / ctx.getTransform().a;
+    for (let p = 0; p < parts.length; p++) {
+      const faces = parts[p];
+      const pPts = partPts[p];
+      for (let f = 0; f < faces.length; f++) {
+        const face = faces[f];
+        const pts = pPts[f];
+        for (let k = 0; k < face.length; k++) pts[k] = projected[face[k]];
+        paintFace(ctx, pts, f, shine, view.graphite, seamWidth);
       }
     }
 
     const opening = smooth(range(progress, 0.26, 0.62));
     if (opening === 0) return;
-    const inset = (z: number) => front.map(([x, y]) => project([
-      center[0] + (x - center[0]) * 0.91,
-      center[1] + (y - center[1]) * 0.91,
-      z,
-    ]));
-    const lip = outline(inset(center[2]));
-    const exit = inset(center[2] - depth);
+    const projectInset = (z: number, out: Point[]) => {
+      for (let i = 0; i < insetBase.length; i++) {
+        projectInto(insetBase[i][0], insetBase[i][1], z, out[i]);
+      }
+    };
+    projectInset(center[2], lipPts);
     ctx.save();
     ctx.globalAlpha = opening;
-    ctx.clip(lip);
+    tracePoly(ctx, lipPts);
+    ctx.clip();
     const radius = 110 / Math.max(0.012, distance);
-    const wall = ctx.createLinearGradient(-radius, -radius, radius, radius);
-    wall.addColorStop(0, "#eeeeee");
-    wall.addColorStop(0.22, "#464646");
-    wall.addColorStop(0.48, "#191919");
-    wall.addColorStop(0.77, "#6e6e6e");
-    wall.addColorStop(1, "#fafafa");
+    const wall = getWallGradient(ctx);
+    ctx.save();
+    ctx.scale(radius, radius);
     ctx.fillStyle = wall;
-    ctx.fill(lip);
+    ctx.fill();
+    ctx.restore();
     ctx.strokeStyle = "#fff";
     ctx.lineWidth = 2;
-    ctx.stroke(lip);
+    ctx.stroke();
 
     // The light catches the inner edges at different depths as the camera passes.
-    for (const layer of [0.18, 0.42, 0.66, 0.88]) {
-      const reflection = Math.exp(-45 * (travel - layer) ** 2);
-      ctx.strokeStyle = `rgba(242,242,242,${0.32 + reflection * 0.5})`;
-      ctx.lineWidth = 1.6 + reflection * 3;
-      ctx.stroke(outline(inset(center[2] - depth * layer)));
+    for (let i = 0; i < depthLayers.length; i++) {
+      const layer = depthLayers[i];
+      const refl = Math.exp(-45 * (travel - layer) ** 2);
+      const alphaIdx = Math.round(Math.min(1, Math.max(0, 0.32 + refl * 0.5)) * 128);
+      projectInset(center[2] - depth * layer, ringPts);
+      tracePoly(ctx, ringPts);
+      ctx.strokeStyle = LIGHT_ALPHA[alphaIdx];
+      ctx.lineWidth = 1.6 + refl * 3;
+      ctx.stroke();
     }
-    const exitPath = outline(exit);
+    projectInset(center[2] - depth, ringPts);
+    tracePoly(ctx, ringPts);
     ctx.fillStyle = "#e8e8e8";
     if (view.transparentExit) {
       // Let the live gallery show through the far end of the metal passage.
@@ -121,9 +168,9 @@ export function createDive(
       ctx.strokeStyle = "rgba(248,248,248,0.28)";
       ctx.lineWidth = 22;
       ctx.lineJoin = "round";
-      ctx.stroke(exitPath);
+      ctx.stroke();
     }
-    ctx.fill(exitPath);
+    ctx.fill();
     ctx.restore();
   };
 }

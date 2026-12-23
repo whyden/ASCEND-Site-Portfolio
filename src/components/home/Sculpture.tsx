@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { advanceScroll } from "@/lib/scroll";
-import { clamp, observeMotionMode, prefersLiteEffects, range, smooth, subscribeScroll } from "@/lib/motion";
+import { clamp, getScrollY, observeMotionMode, prefersLiteEffects, range, smooth, subscribeScroll } from "@/lib/motion";
 
 const { sin, cos, PI } = Math;
 const ease = (value: number, start: number, end: number) => smooth(range(value, start, end));
@@ -24,50 +24,103 @@ const stops = [
 ];
 type Point = { x: number; y: number };
 type Vertex = Point & { distance: number };
+type Piece = {
+  points: Point[];
+  count: number;
+  depth: number;
+  power: number;
+  edge: number;
+  alpha: number;
+};
 const focal = 4.9;
 const near = 0.09;
 
+const RGB = Array.from({ length: 256 }, (_, i) => `rgb(${i},${i},${i})`);
+const WHITE_ALPHA = Array.from({ length: 65 }, (_, i) => `rgba(255,255,255,${+(i / 64).toFixed(3)})`);
+const vaneGradients = new WeakMap<CanvasRenderingContext2D, Map<number, CanvasGradient>>();
+
+function getVaneGradient(ctx: CanvasRenderingContext2D, power: number) {
+  let cache = vaneGradients.get(ctx);
+  if (!cache) {
+    cache = new Map();
+    vaneGradients.set(ctx, cache);
+  }
+  const bucket = Math.max(0, Math.round(power * 48));
+  let metal = cache.get(bucket);
+  if (!metal) {
+    const qPower = bucket / 48;
+    metal = ctx.createLinearGradient(0, 0, 1, 0);
+    for (let i = 0; i < stops.length; i++) {
+      const c = Math.round(Math.min(255, stops[i][1] * qPower));
+      metal.addColorStop(stops[i][0], RGB[c]);
+    }
+    cache.set(bucket, metal);
+  }
+  return metal;
+}
+
+// Pre-allocated scratch buffers so drawVanes performs zero allocations per frame.
+const scratchVertices: Vertex[] = Array.from({ length: 4 }, () => ({ x: 0, y: 0, distance: 0 }));
+const piecePool: Piece[] = Array.from({ length: 64 }, () => ({
+  points: Array.from({ length: 6 }, () => ({ x: 0, y: 0 })),
+  count: 0,
+  depth: 0,
+  power: 0,
+  edge: 0,
+  alpha: 1,
+}));
+const activePieces: Piece[] = [];
+
 // Cut a vane at the camera plane before projecting it. A corner behind the
 // lens would otherwise flip across the centre as the camera passes it.
-function project(vertices: Vertex[]) {
-  const points: Point[] = [];
-  let prev = vertices[vertices.length - 1];
-  for (const v of vertices) {
+function projectInto(vertices: Vertex[], out: Point[]) {
+  let count = 0;
+  let prev = vertices[3];
+  for (let i = 0; i < 4; i++) {
+    const v = vertices[i];
     if (prev.distance < near !== v.distance < near) {
       const t = (near - prev.distance) / (v.distance - prev.distance);
-      points.push({ x: (mix(prev.x, v.x, t) * focal) / near, y: (mix(prev.y, v.y, t) * focal) / near });
+      const p = out[count++];
+      p.x = (mix(prev.x, v.x, t) * focal) / near;
+      p.y = (mix(prev.y, v.y, t) * focal) / near;
     }
-    if (v.distance >= near) points.push({ x: (v.x * focal) / v.distance, y: (v.y * focal) / v.distance });
+    if (v.distance >= near) {
+      const p = out[count++];
+      p.x = (v.x * focal) / v.distance;
+      p.y = (v.y * focal) / v.distance;
+    }
     prev = v;
   }
-  return points;
+  return count;
 }
 
 function cameraDistance(flight: number) {
   return focal - (focal + 0.72) * ease(flight, 0.14, 0.95);
 }
 
-function plate(ctx: CanvasRenderingContext2D, points: Point[], power: number, edge: number, compact = false) {
-  const [start, end] = points;
-  const metal = ctx.createLinearGradient(start.x, start.y, end.x, end.y);
-  for (const [at, value] of stops) {
-    const c = Math.round(Math.min(255, value * power));
-    metal.addColorStop(at, `rgb(${c},${c},${c})`);
-  }
+function plate(ctx: CanvasRenderingContext2D, piece: Piece) {
+  const { points, count, power, edge, alpha } = piece;
+  const start = points[0];
+  const end = points[1];
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  if (dx * dx + dy * dy < 1e-12) return;
+  const metal = getVaneGradient(ctx, power);
+  if (alpha < 0.999) ctx.globalAlpha = alpha;
   ctx.beginPath();
-  for (const { x, y } of points) ctx.lineTo(x, y);
+  ctx.moveTo(start.x, start.y);
+  for (let i = 1; i < count; i++) ctx.lineTo(points[i].x, points[i].y);
   ctx.closePath();
+  ctx.save();
+  ctx.transform(dx, dy, -dy, dx, start.x, start.y);
   ctx.fillStyle = metal;
   ctx.fill();
+  ctx.restore();
   ctx.lineJoin = "round";
-  if (!compact) {
-    ctx.lineWidth = 0.009;
-    ctx.strokeStyle = "#141414";
-    ctx.stroke();
-  }
-  ctx.lineWidth = 0.0038;
-  ctx.strokeStyle = `rgba(255,255,255,${edge})`;
+  ctx.lineWidth = 0.0042;
+  ctx.strokeStyle = WHITE_ALPHA[Math.round(clamp(edge) * 64)];
   ctx.stroke();
+  if (alpha < 0.999) ctx.globalAlpha = 1;
 }
 
 // The blades arrive in opposing pairs and lock into a closed annulus.
@@ -79,60 +132,88 @@ function drawVanes(
   focus: number,
   compact = false,
 ) {
-  const pieces = [];
-  const count = compact ? 56 : 80;
-  const widthBoost = compact ? 1.18 : 1.06;
+  activePieces.length = 0;
+  const count = 64;
+  const half = count / 2;
+  const widthBoost = compact ? 1.14 : 1.12;
   const sweep = sin(PI * focus);
   const tilt = (0.63 + 0.43 * sweep + 0.07 * cos(time * 0.42)) * (1 - ease(dive, 0, 0.5));
   const roll = -0.58 - 1.32 * (1 - focus) + 1.55 * ease(dive, 0, 0.94);
   const bank = 0.64 * ease(dive, 0.03, 0.5);
+  const cosTilt = cos(tilt), sinTilt = sin(tilt);
+  const cosRoll = cos(roll), sinRoll = sin(roll);
+  const cosBank = cos(bank), sinBank = sin(bank);
   const camera = cameraDistance(dive);
   for (let i = 0; i < count; i++) {
-    const row = (i % (count / 2)) / (count / 2);
+    const row = (i % half) / half;
     const turn = ease(progress, row * 0.56, 0.42 + row * 0.56);
     if (!turn) continue;
     const a = (i * 2 * PI) / count + time * 0.042 + 0.58 * (1 - turn);
+    const cosA = cos(a), sinA = sin(a);
     // A broad wave follows the turn without racing around the rim at mid-sweep.
     const crest = sweep * (0.5 + 0.5 * cos(a - 0.85 * PI * focus)) ** 3;
     const twist = 0.82 * crest + 1.5 * a + time * 0.13 + 1.5 * (1 - turn);
+    const cosTwist = cos(twist), sinTwist = sin(twist);
     const size = (0.32 + 0.09 * sin(a * 2 + time * 0.29)) * widthBoost * turn;
-    const vertices: Vertex[] = [];
+    const baseR = 0.91 + 0.08 * crest + 0.48 * (1 - turn);
+    const baseZ = 0.19 * crest + 0.15 * sin(2 * a + 1.8);
     let depth = 0;
-    for (const [u, v] of corners) {
-      const r =
-        0.91 + 0.08 * crest + 0.48 * (1 - turn) + u * size * cos(twist) - v * 0.13 * turn * sin(twist);
-      const localZ = u * size * sin(twist) + v * 0.13 * turn * cos(twist);
-      const tangent = localZ * sin(bank);
-      const z = 0.19 * crest + 0.15 * sin(2 * a + 1.8) + localZ * cos(bank);
-      const x = r * cos(a) - tangent * sin(a);
-      const y = r * sin(a) + tangent * cos(a);
-      const d = z * cos(tilt) + y * sin(tilt);
-      const py = y * cos(tilt) - z * sin(tilt);
-      const distance = camera - d;
-      const px = x * cos(roll) - py * sin(roll);
-      const sy = x * sin(roll) + py * cos(roll);
-      vertices.push({ x: px, y: sy, distance });
-      depth += d / 4;
+    for (let c = 0; c < 4; c++) {
+      const u = corners[c][0], v = corners[c][1];
+      const r = baseR + u * size * cosTwist - v * 0.13 * turn * sinTwist;
+      const localZ = u * size * sinTwist + v * 0.13 * turn * cosTwist;
+      const tangent = localZ * sinBank;
+      const z = baseZ + localZ * cosBank;
+      const x = r * cosA - tangent * sinA;
+      const y = r * sinA + tangent * cosA;
+      const d = z * cosTilt + y * sinTilt;
+      const py = y * cosTilt - z * sinTilt;
+      const sv = scratchVertices[c];
+      sv.x = x * cosRoll - py * sinRoll;
+      sv.y = x * sinRoll + py * cosRoll;
+      sv.distance = camera - d;
+      depth += d * 0.25;
     }
-    const points = project(vertices);
-    if (points.length < 3) continue;
+    const piece = piecePool[activePieces.length];
+    const pointCount = projectInto(scratchVertices, piece.points);
+    if (pointCount < 3) continue;
     const glint = (0.5 + 0.5 * cos(4 * a + 1.2 * twist + time * 0.55 + dive * 6)) ** 4;
-    const power = turn * (0.58 + depth * 0.21 + 0.45 * glint + 0.44 * crest);
-    pieces.push({ points, depth: depth * turn, power, edge: turn * (0.52 + 0.23 * depth + 0.25 * glint) });
+    piece.count = pointCount;
+    piece.depth = depth + i * 1e-6;
+    piece.alpha = smooth(range(turn, 0, 0.48));
+    piece.power = turn * (0.58 + depth * 0.21 + 0.45 * glint + 0.44 * crest);
+    piece.edge = turn * (0.52 + 0.23 * depth + 0.25 * glint);
+    activePieces.push(piece);
   }
-  pieces.sort((a, b) => a.depth - b.depth);
-  for (const piece of pieces) plate(ctx, piece.points, piece.power, piece.edge, compact);
+  activePieces.sort((a, b) => a.depth - b.depth);
+  for (let i = 0; i < activePieces.length; i++) plate(ctx, activePieces[i]);
 }
 
-function revealProcess(section: HTMLElement, media: HTMLElement, dive: number, scale: number) {
+function revealProcess(
+  section: HTMLElement,
+  media: HTMLElement,
+  dive: number,
+  scale: number,
+  viewW: number,
+  viewH: number,
+  fallbackX: number,
+  fallbackY: number,
+  fallbackW: number,
+  fallbackH: number,
+) {
   const approach = ease(dive, 0.62, 1);
-  const aperture = (scale * 0.86 * focal) / Math.max(near, cameraDistance(dive));
+  const innerHole = mix(0.36, 0.86, ease(dive, 0.25, 0.62));
+  const aperture = (scale * innerHole * focal) / Math.max(near, cameraDistance(dive));
   section.classList.add("entering");
-  section.classList.toggle("through-ring", aperture * 0.62 > Math.hypot(innerWidth, innerHeight) / 2 + 2);
-  const rise = innerHeight / 2 - media.offsetTop - media.offsetHeight / 2;
-  const pan = innerWidth / 2 - media.offsetLeft - media.offsetWidth / 2;
-  section.style.setProperty("--opening", `${Math.min(aperture, 2 * Math.hypot(innerWidth, innerHeight))}px`);
-  section.style.setProperty("--light", String(ease(dive, 0.21, 0.49)));
+  section.classList.toggle("through-ring", aperture * 0.62 > Math.hypot(viewW, viewH) / 2 + 2);
+  const mx = media.dataset.x ? Number(media.dataset.x) : fallbackX;
+  const my = media.dataset.y ? Number(media.dataset.y) : fallbackY;
+  const mw = media.dataset.w ? Number(media.dataset.w) : fallbackW;
+  const mh = media.dataset.h ? Number(media.dataset.h) : fallbackH;
+  const rise = viewH / 2 - my - mh / 2;
+  const pan = viewW / 2 - mx - mw / 2;
+  section.style.setProperty("--opening", `${Math.min(aperture, 2 * Math.hypot(viewW, viewH))}px`);
+  section.style.setProperty("--light", String(ease(dive, 0.27, 0.56)));
   section.style.setProperty("--assembly", String(range(dive, 0.3, 0.72)));
   section.style.setProperty("--entry-turn", String(approach));
   section.style.setProperty("--captions", String(ease(dive, 0.84, 0.995)));
@@ -156,7 +237,81 @@ export function Sculpture() {
         const coarsePointer = window.matchMedia("(pointer: coarse)");
         let frame = 0,
           last = -1,
-          previous = -1;
+          previous = -1,
+          canvasW = canvas.clientWidth,
+          canvasH = canvas.clientHeight,
+          lastMeasuredW = 0,
+          canvasRatio = 1,
+          whyTop = 0,
+          whyBottom = 0,
+          whyH = 0,
+          processTop = 0,
+          viewW = window.innerWidth,
+          viewH = window.innerHeight,
+          mediaLeft = 0,
+          mediaTop = 0,
+          mediaW = 0,
+          mediaH = 0;
+        const updateCanvasSize = () => {
+          if (canvasW > 0 && canvasH > 0) {
+            const isTouchOrNarrow = coarsePointer.matches || canvasW <= 740;
+            const maxRatio = isTouchOrNarrow ? 1.05 : 1.15;
+            canvasRatio = Math.min(maxRatio, devicePixelRatio, 1280 / canvasW);
+            const nw = Math.round(canvasW * canvasRatio);
+            const nh = Math.round(canvasH * canvasRatio);
+            if (canvas.width !== nw || canvas.height !== nh) {
+              canvas.width = nw;
+              canvas.height = nh;
+            }
+          }
+        };
+        let resizeTimer = 0;
+        const applyMeasure = () => {
+          const sy = window.scrollY;
+          const wb = why.getBoundingClientRect();
+          whyTop = wb.top + sy;
+          whyBottom = wb.bottom + sy;
+          whyH = wb.height;
+          processTop = process.getBoundingClientRect().top + sy;
+          const nextW = canvas.clientWidth;
+          lastMeasuredW = nextW;
+          viewW = window.innerWidth;
+          viewH = window.innerHeight;
+          canvasW = nextW;
+          canvasH = canvas.clientHeight;
+          mediaLeft = media.offsetLeft;
+          mediaTop = media.offsetTop;
+          mediaW = media.offsetWidth;
+          mediaH = media.offsetHeight;
+          updateCanvasSize();
+        };
+        const measure = () => {
+          const sy = window.scrollY;
+          const wb = why.getBoundingClientRect();
+          whyTop = wb.top + sy;
+          whyBottom = wb.bottom + sy;
+          whyH = wb.height;
+          processTop = process.getBoundingClientRect().top + sy;
+          const nextW = canvas.clientWidth;
+          if (coarsePointer.matches && lastMeasuredW > 0 && Math.abs(nextW - lastMeasuredW) < 2 && canvas.width > 0) {
+            window.clearTimeout(resizeTimer);
+            resizeTimer = window.setTimeout(() => {
+              applyMeasure();
+              previous = -1;
+              if (!frame) draw();
+            }, 180);
+            return;
+          }
+          window.clearTimeout(resizeTimer);
+          applyMeasure();
+        };
+        measure();
+        const sizeObserver = new ResizeObserver(measure);
+        sizeObserver.observe(canvas);
+        sizeObserver.observe(why);
+        sizeObserver.observe(process);
+        window.addEventListener("resize", measure, { passive: true });
+        window.addEventListener("load", measure, { passive: true });
         const clearProcess = () => {
           process.classList.remove("entering", "through-ring");
           for (const key of [
@@ -181,23 +336,28 @@ export function Sculpture() {
           if (timestamp !== undefined) advanceScroll(timestamp);
           const now = timestamp ?? performance.now();
           frame = 0;
-          const bounds = why.getBoundingClientRect();
-          const bottom = bounds.bottom;
-          const top = process.getBoundingClientRect().top;
-          const w = canvas.clientWidth,
-            h = canvas.clientHeight;
+          const sy = getScrollY();
+          const boundsTop = whyTop - sy;
+          const bottom = whyBottom - sy;
+          const top = processTop - sy;
+          const w = canvasW,
+            h = canvasH;
+          if (!w || !h) return;
           const t = clamp((h - bottom) / (h + top - bottom));
-          const assembly = range(h * 0.64 - bounds.top, 0, Math.max(1, bounds.height - h * 0.36));
+          const assembly = range(h * 0.72 - boundsTop, 0, Math.max(1, whyH - h * 0.15));
           if (assembly <= 0 || top <= 0) {
             if (previous >= 0) {
-              canvas.width = canvas.height = 1;
+              ctx.setTransform(1, 0, 0, 1, 0, 0);
+              ctx.clearRect(0, 0, canvas.width, canvas.height);
+              canvas.style.visibility = "hidden";
               clear();
               previous = -1;
             }
             return;
           }
+          canvas.style.visibility = "visible";
           frame = requestAnimationFrame(draw);
-          if (previous === top && now - last < 30) return;
+          if (previous === top && now - last < 16) return;
           previous = top;
           last = now;
           // Close the large background ring before bringing it into focus.
@@ -209,26 +369,23 @@ export function Sculpture() {
           const size = Math.min(w, h);
           const scale = size * (mix(0.58, 1 / 3.18, ease(t, 0, 0.205)) - 0.035 * sweep);
           const isTouchOrNarrow = coarsePointer.matches || w <= 740;
-          const maxRatio = isTouchOrNarrow ? 1.25 : 1.5;
-          const ratio = Math.min(maxRatio, devicePixelRatio, 1440 / w);
-          if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) {
-            canvas.width = Math.round(w * ratio);
-            canvas.height = Math.round(h * ratio);
-          }
-          ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+          ctx.setTransform(canvasRatio, 0, 0, canvasRatio, 0, 0);
           ctx.clearRect(0, 0, w, h);
           ctx.save();
-          if (bounds.top > 0) {
+          if (boundsTop > 0) {
             ctx.beginPath();
-            ctx.rect(0, bounds.top, w, h);
+            ctx.rect(0, boundsTop, w, h);
             ctx.clip();
           }
           ctx.translate(w / 2 + size * 0.075 * sweep, h / 2 - size * 0.04 * sweep);
           ctx.scale(scale, scale);
           if (dive < 0.95) drawVanes(ctx, assembly, now * 0.001, dive, focus, isTouchOrNarrow);
           ctx.restore();
-          if (dive > 0.18) revealProcess(process, media, dive, scale);
-          else if (process.classList.contains("entering")) clearProcess();
+          if (dive > 0.25) {
+            revealProcess(process, media, dive, scale, viewW, viewH, mediaLeft, mediaTop, mediaW, mediaH);
+          } else if (process.classList.contains("entering")) {
+            clearProcess();
+          }
         };
         const stop = subscribeScroll(() => {
           // On reverse scroll the white stage must already cover the top edge.
@@ -236,7 +393,13 @@ export function Sculpture() {
         });
         return () => {
           stop();
+          window.clearTimeout(resizeTimer);
+          sizeObserver.disconnect();
+          window.removeEventListener("resize", measure);
+          window.removeEventListener("load", measure);
           cancelAnimationFrame(frame);
+          canvas.width = canvas.height = 0;
+          canvas.style.removeProperty("visibility");
           clear();
         };
       }),

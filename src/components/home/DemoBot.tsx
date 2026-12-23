@@ -20,7 +20,7 @@ const TYPING_MS = 1000;
 const READING_MS = 1100;
 const HOLD_MS = 3800;
 
-export function DemoBot() {
+export function DemoBot({ active = true }: { active?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState(MESSAGES.length);
   const [typing, setTyping] = useState(false);
@@ -28,7 +28,7 @@ export function DemoBot() {
   useEffect(() => observeMotionMode(() => {
     const element = ref.current;
     if (!element) return;
-    if (prefersLiteEffects()) {
+    if (!active || prefersLiteEffects()) {
       setShown(MESSAGES.length);
       setTyping(false);
       return;
@@ -85,7 +85,7 @@ export function DemoBot() {
       stop();
       observer.disconnect();
     };
-  }), []);
+  }), [active]);
 
   return (
     <>

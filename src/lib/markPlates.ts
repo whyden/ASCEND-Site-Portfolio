@@ -42,20 +42,48 @@ function cutBeam(vertices: number[][], faces: number[][], beam: number) {
 // Both ends of the graphite sequence use the same cuts, hinges and timing.
 export function createBeamPainter(ctx: CanvasRenderingContext2D, vertices: number[][], parts: number[][][]) {
   const plates = parts.map((faces, beam) => cutBeam(vertices, faces, beam));
+  const buffers = plates.map((slices, beam) => {
+    const count = slices[0].joined.length;
+    return {
+      joined: Array.from({ length: count }, () => [0, 0, 0]),
+      spun: Array.from({ length: count }, () => [0, 0, 0]),
+      faces: parts[beam].map(face => face.map(() => [0, 0, 0])),
+      tmp: [0, 0, 0],
+    };
+  });
   return (
     beam: number,
     assembly: number,
-    project: (p: number[]) => number[],
+    project: (p: number[], out?: number[]) => number[],
     shine: number,
     graphite = true,
   ) => {
     const slices = plates[beam];
     const start = slices[0].start;
+    const buf = buffers[beam];
+    const beamFaces = parts[beam];
     const alpha = ctx.globalAlpha;
+    const seamWidth = 0.75 / ctx.getTransform().a;
+
+    function projectList(src: number[][], dst: number[][]) {
+      for (let k = 0; k < src.length; k++) {
+        const out = dst[k];
+        const res = project(src[k], out);
+        if (res !== out) {
+          out[0] = res[0];
+          out[1] = res[1];
+          out[2] = res[2];
+        }
+      }
+    }
+
     function paint(points: number[][], light: number, opacity: number) {
       ctx.globalAlpha = alpha * opacity;
-      for (const [index, face] of parts[beam].entries()) {
-        paintFace(ctx, face.map(id => points[id - start]), index, light, graphite);
+      for (let f = 0; f < beamFaces.length; f++) {
+        const face = beamFaces[f];
+        const pts = buf.faces[f];
+        for (let k = 0; k < face.length; k++) pts[k] = points[face[k] - start];
+        paintFace(ctx, pts, f, light, graphite, seamWidth);
       }
     }
 
@@ -63,8 +91,12 @@ export function createBeamPainter(ctx: CanvasRenderingContext2D, vertices: numbe
     // exposes a cut, in either scroll direction.
     let settled = 0;
     while (settled < slices.length && assembly >= slices[settled].delay + travel) settled++;
-    if (settled) paint(slices[settled - 1].joined.map(project), shine, 1);
+    if (settled) {
+      projectList(slices[settled - 1].joined, buf.joined);
+      paint(buf.joined, shine, 1);
+    }
     const sign = beam ? 1 : -1;
+    const tmp = buf.tmp;
     for (let i = settled; i < slices.length; i++) {
       const { points, center, delay, joined } = slices[i];
       if (assembly <= delay) break;
@@ -72,16 +104,29 @@ export function createBeamPainter(ctx: CanvasRenderingContext2D, vertices: numbe
       const free = 1 - u;
       const angle = sign * free * PI * 0.62;
       const c = cos(angle), s = sin(angle);
-      const spun = points.map(([x, y, z]) =>
-        project([
-          center + (x - center) * c + z * s - sign * free * 92,
-          y * (1 + 0.14 * free) + free * 65,
-          z * c - (x - center) * s - free * 420,
-        ]),
-      );
-      paint(spun, shine - 300 * free, smooth(range(u, 0, 0.32)));
+      const yScale = 1 + 0.14 * free;
+      const yShift = free * 65;
+      const xShift = -sign * free * 92;
+      const zShift = -free * 420;
+      for (let k = 0; k < points.length; k++) {
+        const pt = points[k];
+        const dx = pt[0] - center;
+        const z = pt[2];
+        tmp[0] = center + dx * c + z * s + xShift;
+        tmp[1] = pt[1] * yScale + yShift;
+        tmp[2] = z * c - dx * s + zShift;
+        const out = buf.spun[k];
+        const res = project(tmp, out);
+        if (res !== out) {
+          out[0] = res[0];
+          out[1] = res[1];
+          out[2] = res[2];
+        }
+      }
+      paint(buf.spun, shine - 300 * free, smooth(range(u, 0, 0.32)));
       if (i === settled && u > 0.94) {
-        paint(joined.map(project), shine, smooth(range(u, 0.94, 1)));
+        projectList(joined, buf.joined);
+        paint(buf.joined, shine, smooth(range(u, 0.94, 1)));
       }
     }
     ctx.globalAlpha = alpha;

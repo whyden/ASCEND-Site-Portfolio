@@ -1,20 +1,65 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Chevron } from "@/components/brand/Logo";
 import { Ascent } from "./Ascent";
 import { faq } from "@/data/content";
+import { refreshScroll } from "@/lib/scroll";
 
 export function Faq({ model }: { model: string }) {
   // All questions start closed.
   const [open, setOpen] = useState(-1);
   const baseId = useId();
+  const lightRef = useRef<HTMLDivElement>(null);
+  const panelRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const hasToggled = useRef(false);
+  const lastScrollH = useRef(0);
+
+  useEffect(() => {
+    const light = lightRef.current;
+    if (!light) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      light.classList.toggle("in-view", entry.isIntersecting);
+    });
+    observer.observe(light);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const syncHeights = () => {
+      for (let i = 0; i < panelRefs.current.length; i++) {
+        const panel = panelRefs.current[i];
+        if (!panel) continue;
+        panel.style.height = i === open ? `${panel.scrollHeight}px` : "0px";
+      }
+    };
+    syncHeights();
+    window.addEventListener("resize", syncHeights, { passive: true });
+    return () => window.removeEventListener("resize", syncHeights);
+  }, [open]);
+
+  useEffect(() => {
+    if (open === -1 && !hasToggled.current) {
+      lastScrollH.current = document.documentElement.scrollHeight;
+      return;
+    }
+    hasToggled.current = true;
+    const timer = window.setTimeout(() => {
+      const nextH = document.documentElement.scrollHeight;
+      if (Math.abs(nextH - lastScrollH.current) >= 1) {
+        lastScrollH.current = nextH;
+        refreshScroll();
+        window.dispatchEvent(new Event("ascend:layout-shift"));
+      }
+    }, 420);
+    return () => window.clearTimeout(timer);
+  }, [open]);
 
   return (
     <section id="faq" className="questions tone-fog">
       <Ascent model={model} />
       <div className="journey-wrap studio-stage">
-        <div className="studio-light" aria-hidden="true">
+        <div ref={lightRef} className="studio-light" aria-hidden="true">
           {[0, 1].map((side) => (
             <svg key={side} viewBox="0 0 960 500" preserveAspectRatio="none">
               {Array.from({ length: 18 }, (_, i) => (
@@ -49,7 +94,12 @@ export function Faq({ model }: { model: string }) {
                       <Chevron className="faq-arrow" aria-hidden="true" />
                     </button>
                   </h3>
-                  <div id={panelId} className="faq-a" inert={!isOpen}>
+                  <div
+                    id={panelId}
+                    ref={(el) => { panelRefs.current[index] = el; }}
+                    className="faq-a"
+                    inert={!isOpen}
+                  >
                     <div>
                       <p>{item.a}</p>
                     </div>
