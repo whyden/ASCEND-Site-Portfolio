@@ -1554,6 +1554,38 @@ input[type="range"]:where(:not(.scroll-rail))::-moz-range-thumb {
   color: #fff;
   background: #14110f;
 }
+/* Tochka Gladkosti: lavender pearl and sand, muted violet accents from client brand. */
+.cv-tochka {
+  justify-items: start;
+  color: #26262a;
+  background:
+    radial-gradient(72% 85% at 92% 8%, #e8dff5, transparent 62%),
+    radial-gradient(65% 80% at 6% 96%, #f1ecf8, transparent 60%),
+    linear-gradient(155deg, #f8f5fc 0%, #f4f2ef 100%);
+}
+.cv-tochka .cv-eyebrow {
+  color: #6b589a;
+}
+.cv-tochka .cv-name {
+  margin-top: 1cqw;
+  font: 500 9.6cqw / 0.98 var(--display);
+  letter-spacing: -0.02em;
+  color: #26262a;
+}
+.cv-tochka .cv-name span {
+  display: block;
+  color: #6b589a;
+}
+.cv-tochka .cv-sub {
+  font: 500 2.35cqw / 1.2 var(--text);
+  letter-spacing: 0.08em;
+  color: #55555c;
+}
+.cv-tochka .cv-pill {
+  margin-top: 1.6cqw;
+  color: #fff;
+  background: #6b589a;
+}
 /* A case without screenshots: its name on dark glass. */
 .case-cover {
   position: absolute;

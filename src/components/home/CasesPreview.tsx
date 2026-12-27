@@ -10,7 +10,7 @@ import { cases, type CaseStudy } from "@/data/cases";
 import { useReel } from "./Reel";
 import { useGalleryFlight } from "./useGalleryFlight";
 
-const HOME_SLUGS = ["404-upk", "taranova-permanent", "almari"] as const;
+const HOME_SLUGS = ["404-upk", "taranova-permanent", "tochka-gladkosti"] as const;
 const selection = HOME_SLUGS.map((slug) => cases.find((item) => item.slug === slug)).filter(
   (item): item is CaseStudy => Boolean(item),
 );

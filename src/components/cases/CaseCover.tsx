@@ -59,11 +59,25 @@ function Taranova() {
   );
 }
 
+function Tochka() {
+  return (
+    <div className="cv cv-tochka" aria-hidden="true">
+      <span className="cv-eyebrow">Лазерная эпиляция · Чебоксары</span>
+      <p className="cv-name">
+        Точка <span>Гладкости</span>
+      </p>
+      <span className="cv-sub">Яндекс 5.0 · Квиз · ИИ-ассистент</span>
+      <span className="cv-pill">Подобрать услугу</span>
+    </div>
+  );
+}
+
 const covers = {
   upk404: Upk404,
   tatuazh: Tatuazh,
   almari: Almari,
   taranova: Taranova,
+  tochka: Tochka,
 };
 
 export function CaseCover({ item }: { item: CaseStudy }) {
